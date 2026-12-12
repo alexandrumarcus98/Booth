@@ -1,17 +1,18 @@
-"""Admin-only user and role management endpoints (/api/admin/users)."""
+"""Admin-only endpoints: user and role management (/api/admin/users) and the audit log (/api/admin/audit)."""
 
 from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Query, status
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.database import get_db
-from backend.app.models import User
+from backend.app.models import AuditLog, User
 from backend.app.routers._access import admin_router
-from backend.app.security import require_admin, set_user_token_version
+from backend.app.security import check_vault_unlocked, require_admin, set_user_token_version
 from backend.app.services.auth_db import (
     commit_and_refresh_user,
     count_other_active_admins,
@@ -44,6 +45,20 @@ class AdminUserUpdateRequest(BaseModel):
     role: Literal["admin", "user"] | None = None
     is_active: bool | None = None
     revoke_sessions: bool = False
+
+
+class AdminAuditItem(BaseModel):
+    id: int
+    created_at: str
+    event: str
+    username: str | None
+    ip_address: str | None
+    detail: str
+
+
+class AdminAuditResponse(BaseModel):
+    items: list[AdminAuditItem]
+    next_before_id: int | None
 
 
 def _serialize_user(user: User, passkey_count: int) -> AdminUserItem:
@@ -127,3 +142,43 @@ async def update_user_admin(
 
     pk_count = await count_user_passkeys(db, target.id)
     return _serialize_user(target, pk_count)
+
+
+@router.get("/audit", response_model=AdminAuditResponse)
+async def list_audit_events(
+    limit: int = Query(50, ge=1, le=200),
+    before_id: int | None = Query(None, ge=1),
+    event: str | None = Query(None, max_length=64),
+    username: str | None = Query(None, max_length=64),
+    session: dict = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Newest-first audit trail with keyset pagination.
+
+    While the Vault is locked, adult rows are filtered out in SQL (before the limit),
+    so pages stay full and the cursor never points at a hidden row.
+    """
+    stmt = select(AuditLog).order_by(AuditLog.id.desc()).limit(limit)
+    if before_id is not None:
+        stmt = stmt.where(AuditLog.id < before_id)
+    if event:
+        stmt = stmt.where(AuditLog.event == event)
+    if username:
+        stmt = stmt.where(AuditLog.username == username)
+    if not check_vault_unlocked(session):
+        stmt = stmt.where(AuditLog.is_adult.is_(False))
+
+    rows = list((await db.execute(stmt)).scalars().all())
+    items = [
+        AdminAuditItem(
+            id=int(row.id),
+            created_at=row.created_at.isoformat() if row.created_at else "",
+            event=row.event,
+            username=row.username,
+            ip_address=row.ip_address,
+            detail=row.detail or "",
+        )
+        for row in rows
+    ]
+    next_before_id = int(rows[-1].id) if len(rows) == limit else None
+    return AdminAuditResponse(items=items, next_before_id=next_before_id)
