@@ -105,14 +105,15 @@ export function useTelemetryQueue({
     }
   }, [activeTab, maintenanceReport, maintenanceLoading, fetchMaintenanceReport]);
 
-  // Vault countdown timer
+  // Vault countdown timer: restart only when the countdown starts or stops, not on every tick.
+  const vaultCountingDown = vaultExpiresIn > 0;
   useEffect(() => {
-    if (!vaultUnlocked || vaultExpiresIn <= 0) return;
+    if (!vaultUnlocked || !vaultCountingDown) return;
     const timerId = window.setInterval(() => {
       dispatch(tickVaultCountdown());
     }, 1000);
     return () => window.clearInterval(timerId);
-  }, [dispatch, vaultUnlocked, vaultExpiresIn > 0]);
+  }, [dispatch, vaultUnlocked, vaultCountingDown]);
 
   const handlePrefetchManifest = useCallback(
     (itemId: string) => {
