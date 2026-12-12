@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import Depends, HTTPException, Query, status
+from fastapi import Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.database import get_db
@@ -16,6 +16,7 @@ from backend.app.services.arr_client import (
     radarr_client,
     sonarr_client,
 )
+from backend.app.services.audit import audit_detail, audit_event, title_sha
 from backend.app.services.cross_seed import cross_seed_client
 from backend.app.services.media_db import list_grab_history, record_grab_history
 from backend.app.services.qbittorrent import format_bytes, qb_client
@@ -42,6 +43,26 @@ def _is_adult_grab(category: str, indexer: str = "", download_url: str | None = 
     if matches_adult_marker(indexer or ""):
         return True
     return bool(download_url and matches_adult_marker(download_url, include_adult_word=False))
+
+
+async def _audit_grab(
+    request: Request,
+    session: dict,
+    title: str,
+    target: str,
+    category: str,
+    *,
+    ok: bool,
+    is_adult: bool,
+) -> None:
+    """Audit a grab without storing the release title (fingerprint only)."""
+    await audit_event(
+        "grab",
+        request=request,
+        username=session.get("sub") or None,
+        detail=audit_detail(title_sha=title_sha(title), target=target, category=category, ok=ok),
+        is_adult=is_adult,
+    )
 
 
 async def _validate_grab_urls(
@@ -72,6 +93,7 @@ async def _validate_grab_urls(
 @router.post("/quick", response_model=GrabResponse)
 async def quick_grab(
     payload: QuickGrabRequest,
+    request: Request,
     session: dict = Depends(get_current_session),
     db: AsyncSession = Depends(get_db),
 ):
@@ -119,6 +141,7 @@ async def quick_grab(
     # The hash the player needs for `qb:<hash>`: from the .torrent/magnet when we
     # could read it, else whatever the indexer reported.
     added_hash = getattr(add_result, "info_hash", None) or normalize_info_hash(payload.info_hash)
+    await _audit_grab(request, session, payload.title, "qbittorrent", qb_category, ok=bool(added), is_adult=is_adult)
     if not added:
         raise HTTPException(
             status_code=err_status,
@@ -160,6 +183,7 @@ async def quick_grab(
 @router.post("/arr", response_model=GrabResponse)
 async def arr_monitor(
     payload: ArrMonitorRequest,
+    request: Request,
     session: dict = Depends(get_current_session),
     db: AsyncSession = Depends(get_db),
 ):
@@ -201,6 +225,7 @@ async def arr_monitor(
         tvdb_id=payload.tvdb_id,
         download_url=payload.download_url,
     )
+    await _audit_grab(request, session, payload.title, target_name, normalized_cat, ok=bool(success), is_adult=False)
 
     if not success:
         raise HTTPException(

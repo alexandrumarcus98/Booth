@@ -296,3 +296,197 @@ async def test_vault_expired_recorded_once():
     rows = await _rows("vault_expired", user.username)
     assert len(rows) == 1
     assert rows[0].is_adult is True
+
+
+# --- admin / operations -----------------------------------------------------
+
+from unittest.mock import AsyncMock  # noqa: E402
+
+from backend.app.services.audit import title_sha  # noqa: E402
+
+MOVIE_HASH = "a" * 40
+ADULT_HASH = "b" * 40
+
+
+async def _admin_headers(*, vault_unlocked: bool = False) -> dict[str, str]:
+    async with AsyncSessionLocal() as db:
+        admin = (await db.execute(select(User).where(User.username == settings.ADMIN_USERNAME))).scalars().first()
+        assert admin is not None
+        ver = int(admin.token_version or 1)
+    token = create_session_token(
+        settings.ADMIN_USERNAME,
+        role="admin",
+        vault_unlocked=vault_unlocked,
+        vault_exp=int(time.time()) + 600 if vault_unlocked else None,
+        ver=ver,
+    )
+    return _cookie(token)
+
+
+async def _latest(event: str) -> AuditLog:
+    rows = await _rows(event)
+    assert rows, f"no {event} rows"
+    return rows[-1]
+
+
+@pytest.mark.asyncio
+async def test_settings_audit_records_key_names_only(monkeypatch):
+    monkeypatch.setattr(settings, "PROWLARR_API_KEY", settings.PROWLARR_API_KEY)
+    secret = f"sk-test-{uuid.uuid4().hex[:8]}"
+    async with _client() as client:
+        r = await client.post("/api/settings", json={"prowlarr_api_key": secret}, headers=await _admin_headers())
+    assert r.status_code == 200, r.text
+    row = await _latest("settings_updated")
+    assert row.username == settings.ADMIN_USERNAME
+    assert "keys=prowlarr_api_key" in row.detail
+    assert not any(secret in _row_text(r) for r in await _all_rows())
+
+
+def _queue_sample() -> list[dict]:
+    return [
+        {"hash": MOVIE_HASH, "name": "Public.Movie.2026", "category": "Movies", "state": "downloading"},
+        {"hash": ADULT_HASH, "name": "Hidden.Release", "category": "adult", "state": "uploading"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_queue_action_audit(monkeypatch):
+    from backend.app.routers import queue as queue_router
+
+    monkeypatch.setattr(queue_router.qb_client, "get_queue", AsyncMock(return_value=_queue_sample()))
+    monkeypatch.setattr(queue_router.qb_client, "control_torrents", AsyncMock(return_value=True))
+    async with _client() as client:
+        r = await client.post(
+            "/api/queue/action", json={"hashes": [MOVIE_HASH], "action": "pause"}, headers=await _admin_headers()
+        )
+    assert r.status_code == 200, r.text
+    row = await _latest("queue_action")
+    assert "action=pause" in row.detail and "count=1" in row.detail and "delete_files=false" in row.detail
+    assert "ok=true" in row.detail
+    assert row.is_adult is False
+    assert "Public.Movie" not in _row_text(row)
+
+
+@pytest.mark.asyncio
+async def test_queue_action_on_adult_torrent_flagged(monkeypatch):
+    from backend.app.routers import queue as queue_router
+
+    monkeypatch.setattr(queue_router.qb_client, "get_queue", AsyncMock(return_value=_queue_sample()))
+    monkeypatch.setattr(queue_router.qb_client, "control_torrents", AsyncMock(return_value=False))
+    async with _client() as client:
+        r = await client.post(
+            "/api/queue/action",
+            json={"hashes": [ADULT_HASH], "action": "resume"},
+            headers=await _admin_headers(vault_unlocked=True),
+        )
+    assert r.status_code == 502
+    row = await _latest("queue_action")
+    assert row.is_adult is True
+    assert "ok=false" in row.detail and "action=resume" in row.detail
+
+
+@pytest.mark.asyncio
+async def test_blacklist_research_audit(monkeypatch):
+    from backend.app.routers import maintenance as maint
+
+    client_mock = maint._SERVICE_CLIENTS["radarr"]
+    monkeypatch.setattr(client_mock, "get_queue", AsyncMock(return_value=[{"id": 77, "movieId": 501}]))
+    monkeypatch.setattr(client_mock, "delete_queue_item", AsyncMock(return_value=(True, None)))
+    monkeypatch.setattr(client_mock, "trigger_search", AsyncMock(return_value=(True, "queued")))
+    async with _client() as client:
+        r = await client.post(
+            "/api/maintenance/blacklist-research",
+            json={"service": "radarr", "queue_id": 77},
+            headers=await _admin_headers(),
+        )
+    assert r.status_code == 200, r.text
+    row = await _latest("blacklist_research")
+    for part in ("service=radarr", "queue_id=77", "blocklist=true", "search_again=true", "ok=true"):
+        assert part in row.detail
+    assert row.is_adult is False
+
+
+@pytest.mark.asyncio
+async def test_ai_triage_audit(monkeypatch):
+    from backend.app.ai_assistant import ai_assistant
+
+    monkeypatch.setattr(ai_assistant, "_dispatch_llm_providers", AsyncMock(return_value=None))
+    report = {
+        "issue_count": 0,
+        "disk_free_formatted": "400.0 GB",
+        "low_disk_space": False,
+        "stalled_torrents": [],
+        "arr_warnings": [],
+        "indexer_issues": [],
+        "duplicates": [],
+        "heavy_files": [],
+        "reclaimable_gb": 0.0,
+        "seeding_locked_gb": 0.0,
+    }
+    async with _client() as client:
+        r = await client.post("/api/maintenance/ai-triage", json={"report": report}, headers=await _admin_headers())
+    assert r.status_code == 200, r.text
+    row = await _latest("ai_triage")
+    assert row.username == settings.ADMIN_USERNAME
+    assert "refresh=false" in row.detail
+
+
+def _magnet(info_hash: str) -> str:
+    return f"magnet:?xt=urn:btih:{info_hash}&dn=x"
+
+
+@pytest.mark.asyncio
+async def test_grab_audit_hashes_title(monkeypatch):
+    from backend.app.routers import grab as grab_router
+
+    monkeypatch.setattr(grab_router.qb_client, "add_torrent_with_status", AsyncMock(return_value=(True, None, 200)))
+    monkeypatch.setattr(grab_router.cross_seed_client, "trigger_search", AsyncMock(return_value=None))
+    title = f"Some.Movie.2024.{uuid.uuid4().hex[:6]}"
+    async with _client() as client:
+        r = await client.post(
+            "/api/grab/quick",
+            json={"title": title, "magnet_url": _magnet(MOVIE_HASH), "category": "Movies", "indexer": "Pub"},
+            headers=await _admin_headers(),
+        )
+    assert r.status_code == 200, r.text
+    row = await _latest("grab")
+    assert f"title_sha={title_sha(title)}" in row.detail
+    assert "target=qbittorrent" in row.detail and "category=Movies" in row.detail and "ok=true" in row.detail
+    assert row.is_adult is False
+    assert not any(title in _row_text(r) for r in await _all_rows())
+
+
+@pytest.mark.asyncio
+async def test_adult_grab_audit_flagged(monkeypatch):
+    from backend.app.routers import grab as grab_router
+
+    monkeypatch.setattr(grab_router.qb_client, "add_torrent_with_status", AsyncMock(return_value=(True, None, 200)))
+    title = f"Adult.Release.{uuid.uuid4().hex[:6]}"
+    async with _client() as client:
+        r = await client.post(
+            "/api/grab/quick",
+            json={"title": title, "magnet_url": _magnet(ADULT_HASH), "category": "XXX", "indexer": "Pub"},
+            headers=await _admin_headers(vault_unlocked=True),
+        )
+    assert r.status_code == 200, r.text
+    row = await _latest("grab")
+    assert row.is_adult is True
+    assert "category=adult-manual" in row.detail
+    assert not any(title in _row_text(r) for r in await _all_rows())
+
+
+@pytest.mark.asyncio
+async def test_arr_grab_audit(monkeypatch):
+    from backend.app.routers import grab as grab_router
+
+    monkeypatch.setattr(grab_router.radarr_client, "add_and_monitor", AsyncMock(return_value=(True, "added")))
+    title = f"Arr.Movie.{uuid.uuid4().hex[:6]}"
+    async with _client() as client:
+        r = await client.post(
+            "/api/grab/arr",
+            json={"title": title, "magnet_url": _magnet(MOVIE_HASH), "category": "Movies", "indexer": "Pub"},
+            headers=await _admin_headers(),
+        )
+    assert r.status_code == 200, r.text
+    row = await _latest("grab")
+    assert "target=radarr" in row.detail and f"title_sha={title_sha(title)}" in row.detail

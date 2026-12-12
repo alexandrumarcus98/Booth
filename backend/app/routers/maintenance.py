@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import Depends, HTTPException, Query, status
+from fastapi import Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 
 from backend.app.ai_assistant import ai_assistant
@@ -19,6 +19,7 @@ from backend.app.services.arr_client import (
     sonarr_client,
     whisparr_client,
 )
+from backend.app.services.audit import audit_detail, audit_event
 from backend.app.services.watchdog import (
     clear_watchdog_cache,
     collect_maintenance_status,
@@ -83,6 +84,7 @@ async def get_maintenance_status(
 @router.post("/blacklist-research")
 async def blacklist_and_research_queue_item(
     payload: BlacklistResearchRequest,
+    request: Request,
     session: dict = Depends(require_admin),
 ) -> dict[str, Any]:
     """Remove & blocklist a broken *arr queue entry and trigger an immediate replacement search."""
@@ -119,6 +121,19 @@ async def blacklist_and_research_queue_item(
         remove_from_client=payload.remove_from_client,
         blocklist=payload.blocklist,
     )
+    await audit_event(
+        "blacklist_research",
+        request=request,
+        username=session.get("sub") or None,
+        detail=audit_detail(
+            service=svc,
+            queue_id=payload.queue_id,
+            blocklist=bool(payload.blocklist),
+            search_again=bool(payload.search_again),
+            ok=bool(deleted_ok),
+        ),
+        is_adult=svc == "whisparr",
+    )
     if not deleted_ok:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -146,12 +161,19 @@ async def blacklist_and_research_queue_item(
 
 @router.post("/ai-triage")
 async def run_ai_maintenance_triage(
+    request: Request,
     payload: AiTriageRequest | None = None,
     session: dict = Depends(get_current_session),
 ) -> dict[str, Any]:
     """On-demand AI diagnostic explanation & action plan over current maintenance alerts."""
     vault_unlocked = check_vault_unlocked(session)
     req = payload or AiTriageRequest()
+    await audit_event(
+        "ai_triage",
+        request=request,
+        username=session.get("sub") or None,
+        detail=audit_detail(refresh=bool(req.refresh), report_supplied=req.report is not None),
+    )
     report = (
         req.report
         if req.report is not None

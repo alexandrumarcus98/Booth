@@ -1,4 +1,4 @@
-from fastapi import Depends
+from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.config import settings
@@ -11,6 +11,7 @@ from backend.app.schemas import (
     SettingsUpdateResponse,
 )
 from backend.app.security import hash_secret, require_admin
+from backend.app.services.audit import audit_detail, audit_event
 from backend.app.services.auth_db import (
     delete_encrypted_setting,
     get_user_by_username,
@@ -52,6 +53,7 @@ async def get_settings_status(
 @router.post("", response_model=SettingsUpdateResponse)
 async def update_settings(
     payload: SettingsUpdateRequest,
+    request: Request,
     session: dict = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
@@ -120,4 +122,12 @@ async def update_settings(
             updated.append("sentry_dsn")
 
     await db.commit()
+    if updated:
+        # Key names only: values are secrets.
+        await audit_event(
+            "settings_updated",
+            request=request,
+            username=session.get("sub") or None,
+            detail=audit_detail(keys=",".join(updated)),
+        )
     return {"success": True, "updated": updated}

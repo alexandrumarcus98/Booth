@@ -1,6 +1,6 @@
 import re
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 
 from backend.app.routers._access import user_router
 from backend.app.schemas import QueueActionRequest, QueueActionResponse, TorrentQueueItem
@@ -9,6 +9,7 @@ from backend.app.security import (
     get_current_session,
     require_admin,
 )
+from backend.app.services.audit import audit_detail, audit_event
 from backend.app.services.cache import queue_cache, telemetry_cache
 from backend.app.services.qbittorrent import (
     format_bytes,
@@ -76,6 +77,7 @@ async def get_download_queue(
 @router.post("/action", response_model=QueueActionResponse)
 async def queue_action(
     payload: QueueActionRequest,
+    request: Request,
     session: dict = Depends(require_admin),
 ):
     if payload.action == "delete" and payload.delete_files and session.get("role") != "admin":
@@ -109,6 +111,20 @@ async def queue_action(
         action=payload.action,
         hashes=hashes,
         delete_files=payload.delete_files,
+    )
+
+    acted = set(hashes)
+    await audit_event(
+        "queue_action",
+        request=request,
+        username=session.get("sub") or None,
+        detail=audit_detail(
+            action=payload.action,
+            count=len(hashes),
+            delete_files=bool(payload.delete_files),
+            ok=bool(success),
+        ),
+        is_adult=any(is_adult_torrent(t) for t in visible_torrents if str(t.get("hash", "")).lower() in acted),
     )
 
     if not success:
