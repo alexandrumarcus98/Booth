@@ -69,6 +69,9 @@ class Settings(BaseSettings):
     SEARCH_DEADLINE_SECONDS: float = 4.0
     # Log 1 in N successful requests to frontend polling endpoints (0 = never); errors are always logged.
     REQUEST_LOG_SAMPLE_QUIET: int = 60
+    # Days to keep audit/search log rows (0 = keep forever).
+    AUDIT_LOG_RETENTION_DAYS: int = 365
+    SEARCH_LOG_RETENTION_DAYS: int = 90
     SEARCH_INDEXER_TIMEOUT_SECONDS: float = 3.8
     SEARCH_SLOW_INDEXER_TIMEOUT_SECONDS: float = 25.0
     SEARCH_SLOW_INDEXER_TAGS: str = "1337x,xxxclub"
