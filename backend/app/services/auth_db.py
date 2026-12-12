@@ -17,7 +17,9 @@ async def record_audit_event(
     username: str | None = None,
     detail: str = "",
     ip_address: str | None = None,
+    is_adult: bool = False,
 ) -> None:
+    """Append an audit row inside the caller's transaction (commit is the caller's job)."""
     db.add(
         AuditLog(
             user_id=user.id if user is not None else None,
@@ -25,6 +27,7 @@ async def record_audit_event(
             event=event,
             detail=detail,
             ip_address=ip_address,
+            is_adult=is_adult,
         )
     )
 

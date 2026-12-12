@@ -10,7 +10,6 @@ from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import HTTPException, Request, status
-from sqlalchemy.ext.asyncio import AsyncSession
 from webauthn import (
     base64url_to_bytes,
     generate_authentication_options,
@@ -31,7 +30,7 @@ from webauthn.helpers.structs import (
 )
 
 from backend.app.config import settings
-from backend.app.models import AuditLog, User, UserPasskey
+from backend.app.models import User, UserPasskey
 from backend.app.security import is_trusted_proxy_ip
 
 _CHALLENGE_TTL_SECONDS = 300
@@ -364,23 +363,3 @@ def verify_authentication_payload(
         raise PasskeyVerificationError(str(exc) or "Passkey verification failed.") from exc
 
     return int(verified.new_sign_count or 0)
-
-
-async def record_audit_event(
-    db: AsyncSession,
-    *,
-    event: str,
-    user: User | None = None,
-    detail: str = "",
-    ip_address: str | None = None,
-) -> None:
-    """Append an audit log entry inside the current DB session."""
-    db.add(
-        AuditLog(
-            user_id=user.id if user else None,
-            username=user.username if user else None,
-            event=event,
-            detail=detail,
-            ip_address=ip_address,
-        )
-    )

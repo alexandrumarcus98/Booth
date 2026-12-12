@@ -10,6 +10,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -89,6 +90,7 @@ class AuditLog(Base):
     event: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     detail: Mapped[str] = mapped_column(Text, default="", nullable=False)
     ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    is_adult: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
 
 
