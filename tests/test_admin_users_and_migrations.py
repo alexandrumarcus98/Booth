@@ -1,13 +1,21 @@
 import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend.app.config import settings
-from backend.app.database import BASELINE_REVISION, AsyncSessionLocal, _apply_alembic_migrations, engine, init_db
+from backend.app.database import _ALEMBIC_INI_PATH, AsyncSessionLocal, _apply_alembic_migrations, engine, init_db
 from backend.app.main import app
 from backend.app.models import Base, User
 from backend.app.security import create_session_token, hash_secret
+
+
+def _head_revision() -> str:
+    head = ScriptDirectory.from_config(Config(str(_ALEMBIC_INI_PATH))).get_current_head()
+    assert head is not None
+    return head
 
 
 @pytest.mark.asyncio
@@ -15,7 +23,7 @@ async def test_alembic_migrations_set_version_on_init_db():
     await init_db()
     async with engine.connect() as conn:
         ver = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar()
-        assert ver == BASELINE_REVISION
+        assert ver == _head_revision()
 
 
 @pytest.mark.asyncio
@@ -28,7 +36,7 @@ async def test_alembic_upgrade_on_empty_database(tmp_path):
 
         async with test_engine.connect() as conn:
             ver = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar()
-            assert ver == BASELINE_REVISION
+            assert ver == _head_revision()
 
             tables = {
                 row[0]
@@ -45,6 +53,11 @@ async def test_alembic_upgrade_on_empty_database(tmp_path):
                 "library_items",
                 "library_items_fts",
             }.issubset(tables)
+
+            audit_cols = {row[1] for row in (await conn.execute(text("PRAGMA table_info(audit_logs)"))).fetchall()}
+            assert "is_adult" in audit_cols
+            audit_indexes = {row[1] for row in (await conn.execute(text("PRAGMA index_list(audit_logs)"))).fetchall()}
+            assert "ix_audit_logs_created_at" in audit_indexes
 
             # Verify FTS5 virtual table works on fresh Alembic-migrated DB
             await conn.execute(
@@ -70,6 +83,8 @@ async def test_alembic_stamps_and_upgrades_legacy_database(tmp_path):
         # Build DB via the legacy pre-Alembic path (create_all + raw FTS5, no alembic_version)
         async with test_engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            # Columns added by post-baseline migrations did not exist in pre-Alembic databases.
+            await conn.execute(text("ALTER TABLE audit_logs DROP COLUMN is_adult"))
             await conn.execute(
                 text("CREATE INDEX IF NOT EXISTS ix_grab_history_created_at ON grab_history (created_at DESC)")
             )
@@ -129,7 +144,7 @@ async def test_alembic_stamps_and_upgrades_legacy_database(tmp_path):
 
         async with test_engine.connect() as conn:
             ver = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar()
-            assert ver == BASELINE_REVISION
+            assert ver == _head_revision()
             uname = (await conn.execute(text("SELECT username FROM users WHERE username = 'legacy_user'"))).scalar()
             assert uname == "legacy_user"
     finally:
@@ -194,3 +209,36 @@ async def test_admin_users_list_and_role_update():
             headers={"Cookie": f"{settings.COOKIE_NAME}={admin_tok}"},
         )
         assert r_self.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_is_adult_migration_flags_existing_vault_rows(tmp_path):
+    """Rows written before the is_adult column existed must not leak Vault activity while locked."""
+    from alembic import command
+
+    db_path = tmp_path / "pre_is_adult.db"
+    test_engine = create_async_engine(f"sqlite+aiosqlite:///{db_path}")
+
+    def _upgrade(sync_conn, revision: str) -> None:
+        cfg = Config(str(_ALEMBIC_INI_PATH))
+        cfg.attributes["connection"] = sync_conn
+        cfg.attributes["configure_logger"] = False
+        command.upgrade(cfg, revision)
+
+    try:
+        async with test_engine.begin() as conn:
+            await conn.run_sync(_upgrade, "70687e894ef0")
+            await conn.execute(
+                text(
+                    "INSERT INTO audit_logs (username, event, detail, created_at) VALUES "
+                    "('a', 'vault_unlock_passkey', 'Unlocked Adult Vault via passkey ''Phone''', CURRENT_TIMESTAMP), "
+                    "('a', 'passkey_login', 'Signed in with passkey', CURRENT_TIMESTAMP)"
+                )
+            )
+        async with test_engine.begin() as conn:
+            await conn.run_sync(_upgrade, "head")
+        async with test_engine.connect() as conn:
+            flags = dict((await conn.execute(text("SELECT event, is_adult FROM audit_logs"))).fetchall())
+        assert flags == {"vault_unlock_passkey": 1, "passkey_login": 0}
+    finally:
+        await test_engine.dispose()

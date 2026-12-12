@@ -90,6 +90,7 @@ def decode_session_token(token: str) -> dict | None:
             return None
         # Check vault expiration
         if payload.get("vault_unlocked") and payload.get("vault_exp", 0) < now:
+            payload["vault_expired_exp"] = int(payload.get("vault_exp", 0) or 0)
             payload["vault_unlocked"] = False
             payload["vault_exp"] = 0
         return payload
@@ -269,7 +270,31 @@ async def get_current_session(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Session expired or invalid",
         )
+    request.state.log_user = payload.get("sub")
+    await _audit_vault_expiry_once(request, payload)
     return payload
+
+
+# (username, vault_exp) pairs already audited as vault_expired. Single-worker in-memory de-dupe.
+_vault_expiry_seen: set[tuple[str, int]] = set()
+_VAULT_EXPIRY_SEEN_MAX = 1024
+
+
+async def _audit_vault_expiry_once(request: Request, payload: dict) -> None:
+    expired_exp = int(payload.get("vault_expired_exp", 0) or 0)
+    username = (payload.get("sub") or "").strip()
+    if not expired_exp or not username:
+        return
+    key = (username, expired_exp)
+    if key in _vault_expiry_seen:
+        return
+    if len(_vault_expiry_seen) >= _VAULT_EXPIRY_SEEN_MAX:
+        _vault_expiry_seen.clear()
+    _vault_expiry_seen.add(key)
+
+    from backend.app.services.audit import audit_event
+
+    await audit_event("vault_expired", request=request, username=username, is_adult=True)
 
 
 async def get_current_user_optional(
@@ -279,7 +304,10 @@ async def get_current_user_optional(
     token = extract_session_token(request)
     if not token:
         return None
-    return await _validate_session_against_db(decode_session_token(token), db=db)
+    payload = await _validate_session_against_db(decode_session_token(token), db=db)
+    if payload:
+        request.state.log_user = payload.get("sub")
+    return payload
 
 
 def check_vault_unlocked(session_payload: dict) -> bool:

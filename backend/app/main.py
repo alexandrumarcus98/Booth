@@ -55,6 +55,7 @@ from backend.app.services.library_mirror import (
     ensure_library_mirror_schema,
     run_library_sync_loop,
 )
+from backend.app.services.retention import run_retention_loop
 from backend.app.services.streaming import close_sftp_pool
 from backend.app.services.subtitles import cancel_extractions
 from backend.app.services.watchdog import run_watchdog_alert_loop
@@ -147,6 +148,7 @@ async def lifespan(app: FastAPI):
     prewarm_task = asyncio.create_task(run_catalogue_prewarm_loop(interval_seconds=3600, top_n=15))
     is_test_run = "pytest" in sys.modules or os.getenv("ENVIRONMENT", "").strip().lower() == "test"
     watchdog_task = None if is_test_run else asyncio.create_task(run_watchdog_alert_loop(interval_seconds=1800))
+    retention_task = None if is_test_run else asyncio.create_task(run_retention_loop(interval_seconds=86400))
 
     try:
         yield
@@ -154,9 +156,10 @@ async def lifespan(app: FastAPI):
         sync_task.cancel()
         prewarm_task.cancel()
         bg_tasks = [sync_task, prewarm_task]
-        if watchdog_task is not None:
-            watchdog_task.cancel()
-            bg_tasks.append(watchdog_task)
+        for optional_task in (watchdog_task, retention_task):
+            if optional_task is not None:
+                optional_task.cancel()
+                bg_tasks.append(optional_task)
         await asyncio.gather(*bg_tasks, return_exceptions=True)
         await cancel_extractions()
         await close_sftp_pool()

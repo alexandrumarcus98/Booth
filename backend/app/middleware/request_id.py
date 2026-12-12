@@ -9,6 +9,7 @@ import uuid
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from backend.app.config import settings
 from backend.app.observability import reset_request_id, set_request_id
 
 _http_logger = logging.getLogger("muuvies.http")
@@ -39,6 +40,48 @@ def _scrub_log_path(path: str) -> str:
     return path
 
 
+# Endpoints the frontend polls every few seconds: successes are sampled, errors always logged.
+_QUIET_ROUTES = frozenset(
+    {
+        ("GET", "/api/telemetry"),
+        ("GET", "/api/queue"),
+        ("GET", "/api/vault/status"),
+        ("POST", "/api/playback/progress"),
+    }
+)
+_quiet_counter = 0
+
+
+def _route_template(scope: Scope) -> str:
+    """Matched route template (e.g. /api/stream/file/{token}); scrubbed raw path when unmatched.
+
+    Since FastAPI 0.16x, routes inside an included router keep their own (prefix-less)
+    ``path_format`` in ``scope["route"]``. Recover the literal router prefix by finding where
+    the route's own regex matches the tail of the request path; the prefix is scrubbed too.
+    """
+    path = str(scope.get("path") or "/")
+    route = scope.get("route")
+    template = getattr(route, "path_format", None)
+    regex = getattr(route, "path_regex", None)
+    if not isinstance(template, str) or not template or regex is None:
+        return _scrub_log_path(path)
+    for i, ch in enumerate(path):
+        if ch == "/" and regex.match(path[i:]):
+            return _scrub_log_path(path[:i]) + template if i else template
+    return _scrub_log_path(path)
+
+
+def _should_log(method: str, route: str, status_code: int) -> bool:
+    global _quiet_counter
+    if status_code >= 400 or (method, route) not in _QUIET_ROUTES:
+        return True
+    sample = int(settings.REQUEST_LOG_SAMPLE_QUIET or 0)
+    if sample <= 0:
+        return False
+    _quiet_counter += 1
+    return _quiet_counter % sample == 0
+
+
 class RequestIDMiddleware:
     """Propagate/generate X-Request-ID, bind ContextVar, and log request completion once."""
 
@@ -52,6 +95,8 @@ class RequestIDMiddleware:
 
         req_id = _extract_or_create_request_id(scope)
         token = set_request_id(req_id)
+        # Shared dict so auth dependencies can record the user via request.state.log_user.
+        scope.setdefault("state", {})
         start = time.perf_counter()
         status_code = 500
 
@@ -69,6 +114,24 @@ class RequestIDMiddleware:
         finally:
             duration_ms = round((time.perf_counter() - start) * 1000.0, 2)
             method = str(scope.get("method") or "GET")
-            path = _scrub_log_path(str(scope.get("path") or "/"))
-            _http_logger.info("%s %s -> %d (%.2fms)", method, path, status_code, duration_ms)
+            route = _route_template(scope)
+            if _should_log(method, route, status_code):
+                state = scope.get("state")
+                user = state.get("log_user") if isinstance(state, dict) else None
+                _http_logger.info(
+                    "%s %s -> %d (%.2fms)",
+                    method,
+                    route,
+                    status_code,
+                    duration_ms,
+                    extra={
+                        "http": {
+                            "method": method,
+                            "route": route,
+                            "status": status_code,
+                            "duration_ms": float(duration_ms),
+                            "user": user,
+                        }
+                    },
+                )
             reset_request_id(token)
