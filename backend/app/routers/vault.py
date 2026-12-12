@@ -26,7 +26,7 @@ from backend.app.security import (
     verify_secret,
 )
 from backend.app.services import auth_db
-from backend.app.services.audit import audit_detail, audit_event
+from backend.app.services.audit import audit_detail, audit_event, first_in_window
 from backend.app.services.passkeys import (
     PasskeyVerificationError,
     build_authentication_options,
@@ -106,7 +106,7 @@ async def unlock_vault(
     ip = get_client_ip(request)
     rate_key = f"{ip}:{username}"
     is_limited, retry_after = vault_limiter.is_rate_limited(rate_key)
-    if is_limited:
+    if is_limited and first_in_window(f"vault_rl:{rate_key}"):
         await audit_event(
             "vault_unlock_failed",
             request=request,
@@ -114,6 +114,7 @@ async def unlock_vault(
             detail=audit_detail(method="pin", reason="rate_limited"),
             is_adult=True,
         )
+    if is_limited:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=f"Too many failed Vault PIN attempts. Please wait {retry_after} seconds.",

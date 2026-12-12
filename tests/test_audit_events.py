@@ -142,6 +142,38 @@ async def test_login_rate_limited_audited(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_login_rate_limited_flood_audited_once_per_window(monkeypatch):
+    from backend.app.services import audit as audit_mod
+
+    audit_mod._window_seen.clear()
+    monkeypatch.setattr(login_limiter, "is_rate_limited", lambda _ip: (True, 42))
+    before = len([r for r in await _rows("login_failed") if "reason=rate_limited" in r.detail])
+    async with _client() as client:
+        for _ in range(5):
+            r = await client.post("/api/auth/login", json={"username": "flood", "password": "x" * 8})
+            assert r.status_code == 429
+    after = len([r for r in await _rows("login_failed") if "reason=rate_limited" in r.detail])
+    assert after - before == 1
+
+
+@pytest.mark.asyncio
+async def test_vault_pin_rate_limited_audited_once_per_window(monkeypatch):
+    from backend.app.routers import vault as vault_router
+    from backend.app.services import audit as audit_mod
+
+    audit_mod._window_seen.clear()
+    user = await _make_user(vault_pin="864209")
+    token = create_session_token(user.username, role="user", ver=1)
+    monkeypatch.setattr(vault_router.vault_limiter, "is_rate_limited", lambda _key: (True, 42))
+    async with _client() as client:
+        for _ in range(4):
+            r = await client.post("/api/vault/unlock", json={"pin": "000000"}, headers=_cookie(token))
+            assert r.status_code == 429
+    rows = [r for r in await _rows("vault_unlock_failed", user.username) if "reason=rate_limited" in r.detail]
+    assert len(rows) == 1
+
+
+@pytest.mark.asyncio
 async def test_logout_audited():
     user = await _make_user()
     token = create_session_token(user.username, role="user", ver=1)

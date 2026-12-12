@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import time
 
 from fastapi import Request
 
@@ -35,6 +36,23 @@ def _clean_value(value: object) -> str:
 def audit_detail(**fields: object) -> str:
     """Build a ``key=value`` detail string; ``None`` values are skipped."""
     return " ".join(f"{key}={_clean_value(val)}" for key, val in fields.items() if val is not None)
+
+
+# (key, window index) pairs already audited; bounds DB writes during floods (single worker).
+_window_seen: set[tuple[str, int]] = set()
+_WINDOW_SEEN_MAX = 4096
+
+
+def first_in_window(key: str, window_seconds: int = 300) -> bool:
+    """True only for the first call per ``key`` in each ``window_seconds`` bucket."""
+    bucket = int(time.time()) // max(1, int(window_seconds))
+    marker = (key, bucket)
+    if marker in _window_seen:
+        return False
+    if len(_window_seen) >= _WINDOW_SEEN_MAX:
+        _window_seen.clear()
+    _window_seen.add(marker)
+    return True
 
 
 def title_sha(title: str) -> str:

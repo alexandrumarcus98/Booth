@@ -33,7 +33,7 @@ from backend.app.security import (
     verify_secret,
 )
 from backend.app.services import auth_db
-from backend.app.services.audit import audit_detail, audit_event
+from backend.app.services.audit import audit_detail, audit_event, first_in_window
 
 
 @router.get("/config", response_model=AuthConfigResponse)
@@ -57,7 +57,8 @@ async def login(
     ip = get_client_ip(request)
     is_limited, retry_after = login_limiter.is_rate_limited(ip)
     if is_limited:
-        await audit_event("login_failed", request=request, detail=audit_detail(reason="rate_limited"))
+        if first_in_window(f"login_rl:{ip}"):  # one row per IP per window, not one per flooded request
+            await audit_event("login_failed", request=request, detail=audit_detail(reason="rate_limited"))
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=f"Too many failed login attempts. Please wait {retry_after} seconds before trying again.",
