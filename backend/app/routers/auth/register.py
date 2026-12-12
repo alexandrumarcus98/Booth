@@ -36,6 +36,7 @@ from backend.app.security import (
     resend_limiter,
 )
 from backend.app.services import auth_db
+from backend.app.services.audit import audit_detail, audit_event
 
 
 @router.post("/register", response_model=LoginResponse | VerificationSentResponse)
@@ -64,6 +65,7 @@ async def register(
         provided_invite = (payload.invite_code or "").strip()
         if not provided_invite or not hmac.compare_digest(provided_invite, expected_invite):
             register_limiter.record_failure(ip)
+            await audit_event("register_failed", request=request, detail=audit_detail(reason="bad_invite"))
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Invalid or missing registration invite code.",
@@ -133,6 +135,14 @@ async def register(
             detail="Username or email is already registered.",
         ) from exc
 
+    await audit_event(
+        "register",
+        request=request,
+        username=new_user.username,
+        user_id=new_user.id,
+        detail=audit_detail(role=new_user.role, verify_required=require_verify),
+    )
+
     if require_verify and raw_token is not None:
         from backend.app.routers import auth as auth_pkg
 
@@ -157,6 +167,7 @@ async def register(
 
 @verify_router.get("/verify-email")
 async def verify_email_redirect(
+    request: Request,
     token: str = Query(""),
     db: AsyncSession = Depends(get_db),
 ):
@@ -164,6 +175,8 @@ async def verify_email_redirect(
         user = await verify_user_by_token(token, db)
     except HTTPException:
         return RedirectResponse(url="/login?verify_error=1", status_code=status.HTTP_302_FOUND)
+
+    await audit_event("email_verified", request=request, username=user.username, user_id=user.id)
 
     redirect = RedirectResponse(url="/login?verified=1", status_code=status.HTTP_302_FOUND)
     issue_session_cookie(redirect, user)
@@ -173,10 +186,12 @@ async def verify_email_redirect(
 @router.post("/verify-email", response_model=LoginResponse)
 async def verify_email_api(
     payload: VerifyEmailRequest,
+    request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
 ):
     user = await verify_user_by_token(payload.token, db)
+    await audit_event("email_verified", request=request, username=user.username, user_id=user.id)
     issue_session_cookie(response, user)
     return LoginResponse(
         success=True,

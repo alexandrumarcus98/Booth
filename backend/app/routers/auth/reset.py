@@ -29,6 +29,7 @@ from backend.app.security import (
     set_user_token_version,
 )
 from backend.app.services import auth_db
+from backend.app.services.audit import audit_detail, audit_event
 
 
 @router.post("/forgot-password", response_model=StatusMessageResponse)
@@ -55,6 +56,7 @@ async def forgot_password(
 
         raw_token = set_reset_token(user)
         await db.commit()
+        await audit_event("password_reset_requested", request=request, username=user.username, user_id=user.id)
         reset_url = build_action_url(request, "/reset-password", raw_token)
         await auth_pkg.send_password_reset_email(user.email, reset_url)
 
@@ -67,6 +69,7 @@ async def forgot_password(
 @router.post("/reset-password", response_model=SuccessMessageResponse)
 async def reset_password(
     payload: ResetPasswordRequest,
+    request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
 ):
@@ -85,6 +88,7 @@ async def reset_password(
     token_hash = hash_verification_token(raw_token)
     user = await auth_db.get_user_by_reset_token_hash(db, token_hash)
     if not user or not user.is_active:
+        await audit_event("password_reset_failed", request=request, detail=audit_detail(reason="invalid_token"))
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired password reset link.",
@@ -98,6 +102,13 @@ async def reset_password(
         user.reset_token_hash = None
         user.reset_expires_at = None
         await db.commit()
+        await audit_event(
+            "password_reset_failed",
+            request=request,
+            username=user.username,
+            user_id=user.id,
+            detail=audit_detail(reason="expired"),
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Password reset link has expired. Please request a new one.",
@@ -111,6 +122,7 @@ async def reset_password(
     await db.commit()
 
     set_user_token_version(user.username, next_version)
+    await audit_event("password_reset", request=request, username=user.username, user_id=user.id)
     clear_session_cookie(response)
     return {
         "success": True,

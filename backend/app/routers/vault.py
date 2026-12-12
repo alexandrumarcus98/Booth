@@ -26,6 +26,7 @@ from backend.app.security import (
     verify_secret,
 )
 from backend.app.services import auth_db
+from backend.app.services.audit import audit_detail, audit_event
 from backend.app.services.passkeys import (
     PasskeyVerificationError,
     build_authentication_options,
@@ -106,6 +107,13 @@ async def unlock_vault(
     rate_key = f"{ip}:{username}"
     is_limited, retry_after = vault_limiter.is_rate_limited(rate_key)
     if is_limited:
+        await audit_event(
+            "vault_unlock_failed",
+            request=request,
+            username=username or None,
+            detail=audit_detail(method="pin", reason="rate_limited"),
+            is_adult=True,
+        )
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=f"Too many failed Vault PIN attempts. Please wait {retry_after} seconds.",
@@ -126,12 +134,27 @@ async def unlock_vault(
 
     if not pin_valid:
         vault_limiter.record_failure(rate_key)
+        await audit_event(
+            "vault_unlock_failed",
+            request=request,
+            username=username or None,
+            user_id=user.id if user else None,
+            detail=audit_detail(method="pin", reason="bad_pin"),
+            is_adult=True,
+        )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Incorrect Adult Vault PIN",
         )
 
     vault_limiter.reset(rate_key)
+    await audit_event(
+        "vault_unlock_pin",
+        request=request,
+        username=username or None,
+        user_id=user.id if user else None,
+        is_adult=True,
+    )
     return _issue_vault_unlocked_response(response, session)
 
 
@@ -215,6 +238,14 @@ async def vault_unlock_passkey_verify(
         )
     except PasskeyVerificationError as exc:
         vault_limiter.record_failure(rate_key)
+        await audit_event(
+            "vault_unlock_failed",
+            request=request,
+            username=user.username,
+            user_id=user.id,
+            detail=audit_detail(method="passkey", reason="verification_failed"),
+            is_adult=True,
+        )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Biometric passkey verification failed.",
@@ -228,6 +259,7 @@ async def vault_unlock_passkey_verify(
         user=user,
         detail=f"Unlocked Adult Vault via passkey '{passkey.device_name}'",
         ip_address=ip,
+        is_adult=True,
     )
     await db.commit()
 
@@ -237,10 +269,12 @@ async def vault_unlock_passkey_verify(
 
 @_user_router.post("/lock", response_model=VaultStatusResponse)
 async def lock_vault(
+    request: Request,
     response: Response,
     session: dict = Depends(get_current_session),
 ):
     username = session.get("sub", "")
+    await audit_event("vault_lock", request=request, username=username or None, is_adult=True)
     new_token = create_session_token(
         username,
         email=session.get("email", ""),

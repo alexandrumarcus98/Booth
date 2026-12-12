@@ -33,6 +33,7 @@ from backend.app.security import (
     verify_secret,
 )
 from backend.app.services import auth_db
+from backend.app.services.audit import audit_detail, audit_event
 
 
 @router.get("/config", response_model=AuthConfigResponse)
@@ -56,6 +57,7 @@ async def login(
     ip = get_client_ip(request)
     is_limited, retry_after = login_limiter.is_rate_limited(ip)
     if is_limited:
+        await audit_event("login_failed", request=request, detail=audit_detail(reason="rate_limited"))
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=f"Too many failed login attempts. Please wait {retry_after} seconds before trying again.",
@@ -67,6 +69,13 @@ async def login(
     authenticated = False
     if user and verify_secret(payload.password, user.password_hash):
         if not user.is_active:
+            await audit_event(
+                "login_failed",
+                request=request,
+                username=user.username,
+                user_id=user.id,
+                detail=audit_detail(reason="suspended"),
+            )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Account is suspended. Please contact the administrator.",
@@ -75,6 +84,14 @@ async def login(
 
     if not authenticated:
         login_limiter.record_failure(ip)
+        # Only name the account when it exists: unknown identifiers are often mistyped passwords.
+        await audit_event(
+            "login_failed",
+            request=request,
+            username=user.username if user else None,
+            user_id=user.id if user else None,
+            detail=audit_detail(ident=None if user else "unknown", reason="bad_credentials"),
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username/email or password",
@@ -88,6 +105,13 @@ async def login(
 
     if settings.REQUIRE_EMAIL_VERIFICATION and user.email_verified_at is None:
         login_limiter.reset(ip)
+        await audit_event(
+            "login_failed",
+            request=request,
+            username=user.username,
+            user_id=user.id,
+            detail=audit_detail(reason="unverified"),
+        )
         return JSONResponse(
             status_code=status.HTTP_403_FORBIDDEN,
             content={"detail": "Email not verified", "code": "EMAIL_UNVERIFIED"},
@@ -95,6 +119,13 @@ async def login(
 
     login_limiter.reset(ip)
     issue_session_cookie(response, user)
+    await audit_event(
+        "login_success",
+        request=request,
+        username=user.username,
+        user_id=user.id,
+        detail=audit_detail(method="password"),
+    )
 
     return LoginResponse(
         success=True,
@@ -123,6 +154,7 @@ async def logout(
                 user.token_version = next_ver
                 await db.commit()
                 set_user_token_version(user.username, next_ver)
+                await audit_event("logout", request=request, username=user.username, user_id=user.id)
 
     clear_session_cookie(response)
     return {"success": True, "message": "Logged out successfully"}
