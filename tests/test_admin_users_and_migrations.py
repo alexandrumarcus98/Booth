@@ -209,3 +209,36 @@ async def test_admin_users_list_and_role_update():
             headers={"Cookie": f"{settings.COOKIE_NAME}={admin_tok}"},
         )
         assert r_self.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_is_adult_migration_flags_existing_vault_rows(tmp_path):
+    """Rows written before the is_adult column existed must not leak Vault activity while locked."""
+    from alembic import command
+
+    db_path = tmp_path / "pre_is_adult.db"
+    test_engine = create_async_engine(f"sqlite+aiosqlite:///{db_path}")
+
+    def _upgrade(sync_conn, revision: str) -> None:
+        cfg = Config(str(_ALEMBIC_INI_PATH))
+        cfg.attributes["connection"] = sync_conn
+        cfg.attributes["configure_logger"] = False
+        command.upgrade(cfg, revision)
+
+    try:
+        async with test_engine.begin() as conn:
+            await conn.run_sync(_upgrade, "70687e894ef0")
+            await conn.execute(
+                text(
+                    "INSERT INTO audit_logs (username, event, detail, created_at) VALUES "
+                    "('a', 'vault_unlock_passkey', 'Unlocked Adult Vault via passkey ''Phone''', CURRENT_TIMESTAMP), "
+                    "('a', 'passkey_login', 'Signed in with passkey', CURRENT_TIMESTAMP)"
+                )
+            )
+        async with test_engine.begin() as conn:
+            await conn.run_sync(_upgrade, "head")
+        async with test_engine.connect() as conn:
+            flags = dict((await conn.execute(text("SELECT event, is_adult FROM audit_logs"))).fetchall())
+        assert flags == {"vault_unlock_passkey": 1, "passkey_login": 0}
+    finally:
+        await test_engine.dispose()

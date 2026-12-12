@@ -62,3 +62,27 @@ async def test_audit_event_swallows_db_errors(monkeypatch, caplog):
         result = await audit_event("unit_test_broken")
     assert result is None
     assert any("unit_test_broken" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_audit_failure_log_hides_adult_event_names(monkeypatch, caplog):
+    class _BrokenSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        def add(self, _obj):
+            pass
+
+        async def commit(self):
+            raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(audit, "AsyncSessionLocal", lambda: _BrokenSession())
+    with caplog.at_level(logging.WARNING, logger="muuvies.audit"):
+        await audit_event("vault_expired", username="someone", is_adult=True)
+    messages = " ".join(r.getMessage() for r in caplog.records)
+    assert "audit write failed" in messages
+    assert "vault" not in messages.lower()
+    assert "someone" not in messages

@@ -342,6 +342,26 @@ async def test_settings_audit_records_key_names_only(monkeypatch):
     assert not any(secret in _row_text(r) for r in await _all_rows())
 
 
+@pytest.mark.asyncio
+async def test_settings_audit_vault_keys_flagged_adult(monkeypatch):
+    monkeypatch.setattr(settings, "PROWLARR_API_KEY", settings.PROWLARR_API_KEY)
+    monkeypatch.setattr(settings, "WHISPARR_API_KEY", settings.WHISPARR_API_KEY)
+    async with _client() as client:
+        r = await client.post(
+            "/api/settings",
+            json={"prowlarr_api_key": "pk-x-1", "whisparr_api_key": "wk-x-1"},
+            headers=await _admin_headers(),
+        )
+        locked = await client.get(
+            "/api/admin/audit", params={"event": "settings_updated", "limit": 200}, headers=await _admin_headers()
+        )
+    assert r.status_code == 200, r.text
+    row = await _latest("settings_updated")
+    assert "whisparr_api_key" in row.detail
+    assert row.is_adult is True
+    assert all("whisparr" not in item["detail"] for item in locked.json()["items"])
+
+
 def _queue_sample() -> list[dict]:
     return [
         {"hash": MOVIE_HASH, "name": "Public.Movie.2026", "category": "Movies", "state": "downloading"},

@@ -25,6 +25,10 @@ def upgrade() -> None:
     with op.batch_alter_table("audit_logs", schema=None) as batch_op:
         batch_op.add_column(sa.Column("is_adult", sa.Boolean(), server_default=sa.false(), nullable=False))
 
+    # Rows written before this column existed: Vault events (vault_unlock_passkey) must stay
+    # hidden from locked sessions like the new ones.
+    op.execute("UPDATE audit_logs SET is_adult = 1 WHERE event LIKE 'vault%'")
+
     # ### end Alembic commands ###
 
 

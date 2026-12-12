@@ -71,4 +71,5 @@ async def audit_event(
             )
             await db.commit()
     except Exception as exc:
-        logger.warning("audit write failed for event %s: %s", event, type(exc).__name__)
+        # Never name Vault events in logs (they reach Sentry breadcrumbs and container logs).
+        logger.warning("audit write failed for event %s: %s", "[adult]" if is_adult else event, type(exc).__name__)

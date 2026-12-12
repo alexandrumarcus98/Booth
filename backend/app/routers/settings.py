@@ -23,6 +23,8 @@ from backend.app.services.qbittorrent import qb_client
 
 router = admin_router(prefix="/api/settings", tags=["Settings & Credentials"])
 
+_VAULT_SETTING_KEYS = frozenset({"vault_pin", "whisparr_api_key"})
+
 
 @router.get("", response_model=SettingsResponse)
 async def get_settings_status(
@@ -129,5 +131,7 @@ async def update_settings(
             request=request,
             username=session.get("sub") or None,
             detail=audit_detail(keys=",".join(updated)),
+            # Vault-related key names stay hidden from locked sessions.
+            is_adult=any(key in _VAULT_SETTING_KEYS for key in updated),
         )
     return {"success": True, "updated": updated}
