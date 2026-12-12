@@ -103,12 +103,15 @@ export function usePreviews(vaultUnlocked: boolean, categoryRef: RefObject<Categ
 
   // Cleanup all aborts and hover timers on unmount
   useEffect(() => {
+    // The Map instances are never replaced, so capturing them here is safe.
+    const previewAborts = previewAbortMapRef.current;
+    const mediaAborts = mediaAbortMapRef.current;
     return () => {
       queryMediaAbortRef.current?.abort();
-      previewAbortMapRef.current.forEach((ctrl) => ctrl.abort());
-      previewAbortMapRef.current.clear();
-      mediaAbortMapRef.current.forEach((ctrl) => ctrl.abort());
-      mediaAbortMapRef.current.clear();
+      previewAborts.forEach((ctrl) => ctrl.abort());
+      previewAborts.clear();
+      mediaAborts.forEach((ctrl) => ctrl.abort());
+      mediaAborts.clear();
       clearHoverTimers();
     };
   }, [clearHoverTimers]);

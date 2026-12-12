@@ -37,7 +37,7 @@ export default function AdminView({ currentUsername, onOpenSettings }: AdminView
     refetch: loadUsers,
   } = useGetAdminUsersQuery();
   const [updateAdminUser] = useUpdateAdminUserMutation();
-  const users = usersData?.users ?? [];
+  const users = useMemo(() => usersData?.users ?? [], [usersData]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busyMap, setBusyMap] = useState<Record<number, boolean>>({});
