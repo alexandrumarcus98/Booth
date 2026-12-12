@@ -270,6 +270,7 @@ async def get_current_session(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Session expired or invalid",
         )
+    request.state.log_user = payload.get("sub")
     await _audit_vault_expiry_once(request, payload)
     return payload
 
@@ -303,7 +304,10 @@ async def get_current_user_optional(
     token = extract_session_token(request)
     if not token:
         return None
-    return await _validate_session_against_db(decode_session_token(token), db=db)
+    payload = await _validate_session_against_db(decode_session_token(token), db=db)
+    if payload:
+        request.state.log_user = payload.get("sub")
+    return payload
 
 
 def check_vault_unlocked(session_payload: dict) -> bool:
