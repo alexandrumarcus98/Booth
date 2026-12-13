@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 
 from fastapi import APIRouter, Depends
 
@@ -21,9 +22,16 @@ def public_router(
     *,
     prefix: str = "",
     tags: Sequence[str] | None = None,
+    dependencies: Sequence[Any] | None = None,
+    include_in_schema: bool = True,
 ) -> APIRouter:
     """Router for deliberately public or token/stealth self-gated routes."""
-    return APIRouter(prefix=prefix, tags=_tags_list(tags))
+    return APIRouter(
+        prefix=prefix,
+        tags=_tags_list(tags),
+        dependencies=list(dependencies) if dependencies is not None else None,
+        include_in_schema=include_in_schema,
+    )
 
 
 def user_router(

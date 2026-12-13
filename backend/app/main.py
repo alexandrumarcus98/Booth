@@ -26,6 +26,7 @@ from backend.app.routers import (
     library,
     maintenance,
     media_preview,
+    ops,
     public_media,
     queue,
     search,
@@ -221,6 +222,7 @@ app.include_router(stream.router)
 app.include_router(stream.playback_router)
 app.include_router(telemetry.router)
 app.include_router(maintenance.router)
+app.include_router(ops.router)
 app.include_router(settings_router.router)
 app.include_router(admin_users.router)
 
