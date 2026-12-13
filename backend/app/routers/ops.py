@@ -25,6 +25,7 @@ router = public_router(
     prefix="/api/ops/v1",
     tags=["Ops"],
     dependencies=[Depends(require_ops_token)],
+    include_in_schema=False,
 )
 
 _OPS_ACTOR = "ops-agent"
