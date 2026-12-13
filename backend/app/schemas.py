@@ -500,3 +500,76 @@ class SubtitleTrack(BaseModel):
 class SubtitleListResponse(BaseModel):
     tracks: list[SubtitleTrack]
     extracting: bool = False
+
+
+# Loopback Ops API (/api/ops/v1)
+OpsQueueState = Literal["downloading", "seeding", "completed", "paused", "stalled", "queued", "error"]
+
+
+class OpsServiceStatus(BaseModel):
+    name: str
+    connected: bool
+    latency_ms: float | None = None
+    version: str | None = None
+
+
+class OpsTransferInfo(BaseModel):
+    down_bps: int = 0
+    up_bps: int = 0
+
+
+class OpsQueueItem(BaseModel):
+    hash: str
+    name: str
+    category: str = ""
+    state: OpsQueueState
+    progress: float = 0.0
+    size: int = 0
+    dlspeed: int = 0
+    upspeed: int = 0
+    ratio: float = 0.0
+    eta: int = 8640000
+    num_seeds: int = 0
+    num_leechs: int = 0
+
+
+class OpsMaintenanceItem(BaseModel):
+    id: str
+    title: str
+    source: str
+    message: str
+
+
+class OpsMaintenanceSummary(BaseModel):
+    stalled: int = 0
+    arr_warnings: int = 0
+    duplicates: int = 0
+    items: list[OpsMaintenanceItem] = Field(default_factory=list)
+
+
+class OpsUserSummary(BaseModel):
+    username: str
+    role: Literal["admin", "user"]
+    email_masked: str
+    passkeys: int = 0
+    active: bool = True
+
+
+class OpsSnapshotResponse(BaseModel):
+    services: list[OpsServiceStatus] = Field(default_factory=list)
+    transfer: OpsTransferInfo = Field(default_factory=OpsTransferInfo)
+    free_disk_bytes: int = 0
+    active_torrents: int = 0
+    queue: list[OpsQueueItem] = Field(default_factory=list)
+    maintenance: OpsMaintenanceSummary = Field(default_factory=OpsMaintenanceSummary)
+    users: list[OpsUserSummary] = Field(default_factory=list)
+    loops: dict[str, BackgroundLoopStatus] = Field(default_factory=dict)
+
+
+class OpsQueueActionRequest(BaseModel):
+    hashes: list[str] = Field(..., min_length=1, max_length=1)
+    action: Literal["pause", "resume"]
+
+
+class OpsBlacklistResearchRequest(BaseModel):
+    target: str = Field(..., min_length=3, max_length=64)

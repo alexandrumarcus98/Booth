@@ -117,6 +117,9 @@ class Settings(BaseSettings):
     # Public Landing Showcase (TMDB Read-Only Token or v3 Key)
     TMDB_READ_ONLY_API_KEY: str = ""
 
+    # Loopback Ops API (machine-to-machine token for local ops-agent; empty disables /api/ops/v1/*)
+    OPS_API_TOKEN: str = ""
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

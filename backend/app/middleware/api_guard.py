@@ -30,6 +30,7 @@ PUBLIC_API_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^/api/stream/file/[^/]+$"),
     re.compile(r"^/api/public/trending$"),
     re.compile(r"^/api/public/backdrop/[^/]+$"),
+    re.compile(r"^/api/ops/v1(?:/.*)?$"),
 )
 
 
