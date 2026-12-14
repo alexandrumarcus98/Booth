@@ -6,6 +6,8 @@ export type WorkspaceTab = 'search' | 'downloads' | 'maintenance' | 'admin' | 's
 export type AdminUserItem = components['schemas']['AdminUserItem'];
 export type AdminUsersResponse = components['schemas']['AdminUsersResponse'];
 export type AdminUserUpdateRequest = Partial<components['schemas']['AdminUserUpdateRequest']>;
+export type AdminAuditItem = components['schemas']['AdminAuditItem'];
+export type AdminAuditResponse = components['schemas']['AdminAuditResponse'];
 
 export type AuthConfigResponse = components['schemas']['AuthConfigResponse'];
 export type SubtitleTrack = components['schemas']['SubtitleTrack'];

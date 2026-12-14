@@ -16,8 +16,10 @@ import {
   syncVaultStatusThunk,
   tickVaultCountdown,
 } from '@/app/vaultSlice';
-import type { WorkspaceTab } from '@/types/api';
+import type { QueueTorrentItem, WorkspaceTab } from '@/types/api';
 import { POLL_INTERVAL_MS } from './shell';
+
+const EMPTY_QUEUE: QueueTorrentItem[] = [];
 
 function isKnownNonAdultQb(itemId: string): boolean {
   if (!itemId.startsWith('qb:')) return false;
@@ -53,13 +55,15 @@ export function useTelemetryQueue({
   });
 
   const {
-    data: queue = [],
+    data: queueData,
     isLoading: queueLoading,
     refetch: refetchQueue,
   } = useGetQueueQuery(undefined, {
     pollingInterval: POLL_INTERVAL_MS,
     skipPollingIfUnfocused: true,
   });
+  const queueReady = queueData !== undefined;
+  const queue = queueData ?? EMPTY_QUEUE;
 
   const { data: playbackItems = [] } = useGetPlaybackProgressQuery();
 
@@ -149,6 +153,17 @@ export function useTelemetryQueue({
           muuviesApi.util.updateQueryData('getMaintenanceStatus', arg, clearMaintenanceDraft),
         );
       }
+      for (const limit of [25, undefined] as const) {
+        dispatch(muuviesApi.util.updateQueryData('getGrabHistory', limit, () => []));
+      }
+      for (const limit of [50, undefined] as const) {
+        dispatch(
+          muuviesApi.util.updateQueryData('getAdminAudit', limit, (draft) => {
+            draft.items = [];
+            draft.next_before_id = null;
+          }),
+        );
+      }
     }
     dispatch(
       muuviesApi.util.invalidateTags([
@@ -158,6 +173,7 @@ export function useTelemetryQueue({
         'Telemetry',
         'Queue',
         'Search',
+        'Activity',
       ]),
     );
   }, [dispatch, vaultUnlocked, onVaultLocked]);
@@ -194,6 +210,7 @@ export function useTelemetryQueue({
   return {
     telemetry,
     queue,
+    queueReady,
     queueLoading,
     playbackItems: safePlaybackItems,
     maintenanceReport: safeMaintenanceReport,

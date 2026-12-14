@@ -18,6 +18,7 @@ interface MobileHeaderProps {
   vaultExpiresIn: number;
   username?: string | null;
   email?: string | null;
+  activityCount: number;
   activityDrawerOpen: boolean;
   theme: ThemeMode;
   menuOpen: boolean;
@@ -35,6 +36,7 @@ export function MobileHeader({
   vaultExpiresIn,
   username,
   email,
+  activityCount,
   activityDrawerOpen,
   theme,
   menuOpen,
@@ -76,13 +78,22 @@ export function MobileHeader({
         </span>
         <button
           type="button"
-          className="bp-icon-btn"
+          className="bp-icon-btn ws-mobile-activity-btn"
           onClick={onOpenActivity}
-          aria-label="Open activity and audit log"
+          aria-label={
+            activityCount > 0
+              ? `Open activity and audit log (${activityCount} unread)`
+              : 'Open activity and audit log'
+          }
           aria-expanded={activityDrawerOpen}
-          title="Activity & audit log"
+          title={
+            activityCount > 0
+              ? `Activity & audit log (${activityCount} unread)`
+              : 'Activity & audit log'
+          }
         >
           <BellIcon />
+          {activityCount > 0 && <span className="ws-mobile-activity-dot" aria-hidden="true" />}
         </button>
         <button
           type="button"

@@ -1,5 +1,5 @@
 import { createApi, type BaseQueryFn } from '@reduxjs/toolkit/query/react';
-import { markMaintenanceSafe, markPlaybackSafe } from '@/app/vaultSlice';
+import { markActivitySafe, markMaintenanceSafe, markPlaybackSafe } from '@/app/vaultSlice';
 import { ApiError, apiFetch } from '@/lib/api';
 
 export function clearMaintenanceDraft(draft: MaintenanceReport) {
@@ -13,10 +13,12 @@ export function clearMaintenanceDraft(draft: MaintenanceReport) {
   draft.issue_count = 0;
 }
 import type {
+  AdminAuditResponse,
   AdminUserItem,
   AdminUsersResponse,
   AdminUserUpdateRequest,
   AiRankingInfo,
+  GrabHistoryItem,
   MaintenanceReport,
   PlaybackProgressItem,
   QueueTorrentItem,
@@ -80,7 +82,7 @@ export interface SearchMediaArgs {
 export const muuviesApi = createApi({
   reducerPath: 'muuviesApi',
   baseQuery: apiFetchBaseQuery,
-  tagTypes: ['Telemetry', 'Queue', 'Maintenance', 'Users', 'Playback', 'Manifest', 'Search'],
+  tagTypes: ['Telemetry', 'Queue', 'Maintenance', 'Users', 'Playback', 'Manifest', 'Search', 'Activity'],
   endpoints: (builder) => ({
     getTelemetry: builder.query<TelemetryResponse, void>({
       query: () => ({ url: '/api/telemetry' }),
@@ -93,7 +95,7 @@ export const muuviesApi = createApi({
     }),
     queueAction: builder.mutation<unknown, { hashes: string[]; action: 'pause' | 'resume' | 'delete'; delete_files?: boolean }>({
       query: (body) => ({ url: '/api/queue/action', method: 'POST', body }),
-      invalidatesTags: ['Queue', 'Telemetry'],
+      invalidatesTags: ['Queue', 'Telemetry', 'Activity'],
     }),
     startStreamMode: builder.mutation<unknown, string>({
       query: (hash) => ({
@@ -104,11 +106,11 @@ export const muuviesApi = createApi({
     }),
     quickGrab: builder.mutation<{ info_hash?: string | null }, Record<string, unknown>>({
       query: (body) => ({ url: '/api/grab/quick', method: 'POST', body }),
-      invalidatesTags: ['Queue', 'Telemetry'],
+      invalidatesTags: ['Queue', 'Telemetry', 'Activity'],
     }),
     arrGrab: builder.mutation<unknown, Record<string, unknown>>({
       query: (body) => ({ url: '/api/grab/arr', method: 'POST', body }),
-      invalidatesTags: ['Queue', 'Telemetry'],
+      invalidatesTags: ['Queue', 'Telemetry', 'Activity'],
     }),
     getStreamManifest: builder.query<StreamManifestResponse, { itemId: string; title?: string }>({
       query: ({ itemId, title }) => ({
@@ -212,7 +214,7 @@ export const muuviesApi = createApi({
     }),
     maintenanceRunCleanup: builder.mutation<unknown, { path: string; body?: unknown }>({
       query: ({ path, body }) => ({ url: path, method: 'POST', body }),
-      invalidatesTags: ['Maintenance', 'Queue'],
+      invalidatesTags: ['Maintenance', 'Queue', 'Activity'],
     }),
     getAdminUsers: builder.query<AdminUsersResponse, void>({
       query: () => ({ url: '/api/admin/users' }),
@@ -224,7 +226,65 @@ export const muuviesApi = createApi({
         method: 'PATCH',
         body: patch,
       }),
-      invalidatesTags: ['Users'],
+      invalidatesTags: ['Users', 'Activity'],
+    }),
+    getGrabHistory: builder.query<GrabHistoryItem[], number | void>({
+      query: (limit) => ({ url: `/api/grab/history?limit=${limit ?? 25}` }),
+      transformResponse: (res: GrabHistoryItem[]) => (Array.isArray(res) ? res : []),
+      providesTags: ['Activity'],
+      async onQueryStarted(arg, { getState, queryFulfilled, dispatch }) {
+        const stateAtStart = (getState() as { vault?: { unlocked?: boolean; generation?: number } })
+          .vault;
+        const unlockedAtStart = stateAtStart?.unlocked ?? false;
+        const genAtStart = stateAtStart?.generation ?? 0;
+        try {
+          await queryFulfilled;
+        } catch {
+          return;
+        }
+        const stateNow = (getState() as { vault?: { unlocked?: boolean; generation?: number } })
+          .vault;
+        if (!stateNow?.unlocked) {
+          if (!unlockedAtStart && stateNow?.generation === genAtStart) {
+            dispatch(markActivitySafe(genAtStart));
+          } else {
+            dispatch(muuviesApi.util.updateQueryData('getGrabHistory', arg, () => []));
+          }
+        }
+      },
+    }),
+    getAdminAudit: builder.query<AdminAuditResponse, number | void>({
+      query: (limit) => ({ url: `/api/admin/audit?limit=${limit ?? 50}` }),
+      transformResponse: (res: AdminAuditResponse) => ({
+        items: Array.isArray(res?.items) ? res.items : [],
+        next_before_id: res?.next_before_id ?? null,
+      }),
+      providesTags: ['Activity'],
+      async onQueryStarted(arg, { getState, queryFulfilled, dispatch }) {
+        const stateAtStart = (getState() as { vault?: { unlocked?: boolean; generation?: number } })
+          .vault;
+        const unlockedAtStart = stateAtStart?.unlocked ?? false;
+        const genAtStart = stateAtStart?.generation ?? 0;
+        try {
+          await queryFulfilled;
+        } catch {
+          return;
+        }
+        const stateNow = (getState() as { vault?: { unlocked?: boolean; generation?: number } })
+          .vault;
+        if (!stateNow?.unlocked) {
+          if (!unlockedAtStart && stateNow?.generation === genAtStart) {
+            dispatch(markActivitySafe(genAtStart));
+          } else {
+            dispatch(
+              muuviesApi.util.updateQueryData('getAdminAudit', arg, (draft) => {
+                draft.items = [];
+                draft.next_before_id = null;
+              }),
+            );
+          }
+        }
+      },
     }),
     searchMedia: builder.query<SearchResponse, SearchMediaArgs>({
       query: ({ prefetch, ...body }) => ({
@@ -266,5 +326,7 @@ export const {
   useMaintenanceRunCleanupMutation,
   useGetAdminUsersQuery,
   useUpdateAdminUserMutation,
+  useGetGrabHistoryQuery,
+  useGetAdminAuditQuery,
   useAiPickMutation,
 } = muuviesApi;

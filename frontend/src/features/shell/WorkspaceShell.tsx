@@ -36,6 +36,7 @@ import {
   saveActivitySeenMs,
   saveSidebarCollapsed,
 } from './shell';
+import { useActivityFeed } from './useActivityFeed';
 import { useTelemetryQueue } from './useTelemetryQueue';
 import type { SearchRouteParams } from '@/router';
 
@@ -100,11 +101,6 @@ export default function WorkspaceShell({
     setActivityDrawerOpen(false);
   }, []);
 
-  const handleMarkActivityRead = useCallback((seenAtMs: number) => {
-    setActivitySeenMs(seenAtMs);
-    saveActivitySeenMs(seenAtMs);
-  }, []);
-
   const handleVaultLocked = useCallback(() => {
     if (theaterWatch) {
       const cached = muuviesApi.endpoints.getStreamManifest.select({
@@ -131,6 +127,7 @@ export default function WorkspaceShell({
   const {
     telemetry,
     queue,
+    queueReady,
     queueLoading,
     playbackItems,
     maintenanceReport,
@@ -148,6 +145,30 @@ export default function WorkspaceShell({
     activeTab,
     onVaultLocked: handleVaultLocked,
   });
+
+  const {
+    events: activityEvents,
+    unreadCount: activityUnreadCount,
+    latestTimestampMs: latestActivityTs,
+    loading: activityLoading,
+    error: activityError,
+  } = useActivityFeed({
+    open: activityDrawerOpen,
+    isAdmin,
+    username: auth.username,
+    queue,
+    queueReady,
+    telemetry,
+    vaultUnlocked,
+    initialVaultUnlocked: Boolean(auth.vault_unlocked),
+    lastSeenMs: activitySeenMs,
+  });
+
+  const handleMarkActivityRead = useCallback(() => {
+    const seenAtMs = Math.max(Date.now(), latestActivityTs);
+    setActivitySeenMs(seenAtMs);
+    saveActivitySeenMs(seenAtMs);
+  }, [latestActivityTs]);
 
   const handleOpenPlayer = useCallback(
     (itemId: string, title: string) => {
@@ -306,7 +327,7 @@ export default function WorkspaceShell({
         isAdmin={isAdmin}
         vaultUnlocked={vaultUnlocked}
         vaultExpiresIn={vaultExpiresIn}
-        activityCount={queue.length + offlineServices.length}
+        activityCount={activityUnreadCount}
         activityDrawerOpen={activityDrawerOpen}
         activeDownloadsCount={activeDownloadsCount}
         downloadSpeedFormatted={telemetry?.download_speed_formatted}
@@ -335,6 +356,7 @@ export default function WorkspaceShell({
         vaultExpiresIn={vaultExpiresIn}
         username={auth.username}
         email={auth.email}
+        activityCount={activityUnreadCount}
         activityDrawerOpen={activityDrawerOpen}
         theme={theme}
         menuOpen={menuOpen}
@@ -459,10 +481,10 @@ export default function WorkspaceShell({
       <ActivityDrawer
         open={activityDrawerOpen}
         onClose={handleCloseActivityDrawer}
-        username={auth.username}
-        queue={queue}
-        telemetry={telemetry}
-        vaultUnlocked={vaultUnlocked}
+        events={activityEvents}
+        unreadCount={activityUnreadCount}
+        loading={activityLoading}
+        error={activityError}
         theme={theme}
         onToggleTheme={onToggleTheme}
         lastSeenMs={activitySeenMs}

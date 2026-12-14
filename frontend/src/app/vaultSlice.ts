@@ -22,6 +22,7 @@ interface VaultState {
   generation: number;
   playbackSafe: boolean;
   maintenanceSafe: boolean;
+  activitySafe: boolean;
 }
 
 interface EpochVaultResult {
@@ -36,6 +37,7 @@ const initialState: VaultState = {
   generation: 0,
   playbackSafe: true,
   maintenanceSafe: true,
+  activitySafe: true,
 };
 
 function applyUnlockedState(state: VaultState, nextUnlocked: boolean, expiresIn?: number) {
@@ -43,6 +45,7 @@ function applyUnlockedState(state: VaultState, nextUnlocked: boolean, expiresIn?
     state.generation += 1;
     state.playbackSafe = false;
     state.maintenanceSafe = false;
+    state.activitySafe = false;
   }
   state.unlocked = nextUnlocked;
   if (expiresIn !== undefined) {
@@ -223,6 +226,11 @@ const vaultSlice = createSlice({
         state.maintenanceSafe = true;
       }
     },
+    markActivitySafe(state, action: PayloadAction<number>) {
+      if (!state.unlocked && state.generation === action.payload) {
+        state.activitySafe = true;
+      }
+    },
     resetVaultState(state) {
       state.unlocked = false;
       state.expiresIn = 0;
@@ -230,6 +238,7 @@ const vaultSlice = createSlice({
       state.generation += 1;
       state.playbackSafe = true;
       state.maintenanceSafe = true;
+      state.activitySafe = true;
     },
   },
   extraReducers: (builder) => {
@@ -241,6 +250,7 @@ const vaultSlice = createSlice({
         state.generation += 1;
         state.playbackSafe = true;
         state.maintenanceSafe = true;
+        state.activitySafe = true;
       })
       .addCase(syncVaultStatusThunk.fulfilled, (state, action) => {
         if (action.payload.epoch !== state.sessionEpoch || !action.payload.status) return;
@@ -281,6 +291,7 @@ export const {
   ensureVaultExpiry,
   markPlaybackSafe,
   markMaintenanceSafe,
+  markActivitySafe,
   resetVaultState,
 } = vaultSlice.actions;
 export default vaultSlice.reducer;
