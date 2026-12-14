@@ -2,6 +2,7 @@ import asyncio
 import logging
 import re
 import time
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -319,16 +320,29 @@ class ProwlarrClient:
             cat_id = 0
             cat_name = "Other"
             categories_list = item.get("categories", [])
+            if not isinstance(categories_list, list):
+                categories_list = []
             if categories_list and isinstance(categories_list[0], dict):
-                cat_id = categories_list[0].get("id", 0)
-                cat_name = categories_list[0].get("name", "Other")
+                try:
+                    cat_id = int(categories_list[0].get("id") or 0)
+                except TypeError, ValueError:
+                    cat_id = 0
+                cat_name = str(categories_list[0].get("name") or "Other")
+
+            def _safe_cat_id(entry: Any) -> int:
+                if not isinstance(entry, dict):
+                    return 0
+                try:
+                    return int(entry.get("id") or 0)
+                except TypeError, ValueError:
+                    return 0
 
             is_adult = (
                 (6000 <= cat_id < 7000)
                 or "xxx" in cat_name.lower()
                 or "adult" in cat_name.lower()
                 # Any category entry, not just the first, and adult-only indexers.
-                or any(isinstance(c, dict) and 6000 <= int(c.get("id") or 0) < 7000 for c in categories_list)
+                or any(6000 <= _safe_cat_id(c) < 7000 for c in categories_list)
                 or matches_adult_marker(str(item.get("indexer") or ""))
                 or canonical_preview_indexer(str(item.get("indexer") or "")) is not None
             )
@@ -550,6 +564,263 @@ class ProwlarrClient:
                 existing_timings[name] = max(existing_timings.get(name, 0), ms)
 
         return self._sanitize_items(merged, vault_unlocked=vault_unlocked)
+
+    async def search_stream(
+        self,
+        query: str,
+        category: str = "All",
+        vault_unlocked: bool = False,
+        limit: int = 100,
+        deep: bool = False,
+        deadline_seconds: float | None = None,
+        is_disconnected: Callable[[], Awaitable[bool]] | None = None,
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Yield per-indexer sanitized result batches as each Prowlarr task completes.
+
+        Cancels all pending upstream tasks on deadline expiry, client disconnect, or generator close.
+        """
+        cat_norm = (category or "all").strip().lower()
+        if cat_norm in ("movies", "movie"):
+            categories = [2000]
+        elif cat_norm in ("tv", "tv shows", "shows", "series"):
+            categories = [5000]
+        elif cat_norm in ("adult", "xxx"):
+            if not vault_unlocked:
+                yield {
+                    "kind": "summary",
+                    "timed_out_indexers": [],
+                    "skipped_indexers": [],
+                    "indexer_timings": {},
+                    "cancelled": False,
+                }
+                return
+            categories = [6000]
+        else:
+            categories = [2000, 5000]
+            if vault_unlocked:
+                categories.append(6000)
+
+        query_variants = expand_resolution_queries(query, format_filter="all")
+        if not query_variants:
+            yield {
+                "kind": "summary",
+                "timed_out_indexers": [],
+                "skipped_indexers": [],
+                "indexer_timings": {},
+                "cancelled": False,
+            }
+            return
+
+        search_started = time.monotonic()
+        fast_timeout = max(0.05, float(settings.SEARCH_INDEXER_TIMEOUT_SECONDS))
+        slow_timeout = max(0.05, float(settings.SEARCH_SLOW_INDEXER_TIMEOUT_SECONDS))
+        default_deadline = slow_timeout if deep else float(settings.SEARCH_STREAM_DEADLINE_SECONDS)
+        deadline = max(0.05, float(deadline_seconds if deadline_seconds is not None else default_deadline))
+
+        # Bound indexer discovery by the stream deadline so a cold cache cannot blow past the budget.
+        discovery_budget = deadline - (time.monotonic() - search_started)
+        if discovery_budget <= 0.05:
+            yield {
+                "kind": "summary",
+                "timed_out_indexers": [],
+                "skipped_indexers": [],
+                "indexer_timings": {},
+                "cancelled": False,
+            }
+            return
+        try:
+            indexer_ids = await asyncio.wait_for(
+                self._get_enabled_indexer_ids(categories),
+                timeout=discovery_budget,
+            )
+        except TimeoutError:
+            yield {
+                "kind": "summary",
+                "timed_out_indexers": [],
+                "skipped_indexers": [],
+                "indexer_timings": {},
+                "cancelled": False,
+            }
+            return
+
+        if (deadline - (time.monotonic() - search_started)) <= 0:
+            yield {
+                "kind": "summary",
+                "timed_out_indexers": [],
+                "skipped_indexers": [],
+                "indexer_timings": {},
+                "cancelled": False,
+            }
+            return
+
+        indexer_meta: dict[int, tuple[str, set[int]]] = {}
+        if self._indexer_cache:
+            for idx_id, name, buckets in self._indexer_cache[1]:
+                indexer_meta[idx_id] = (name, set(buckets))
+
+        wanted = set(categories)
+        sem = asyncio.Semaphore(24)
+        indexer_timings: dict[str, int] = {}
+        failed_indexers: list[str] = []
+
+        async def _bounded_fetch(
+            idx_label: str,
+            is_adult_idx: bool,
+            **kwargs: Any,
+        ) -> tuple[str, bool, int, list[dict[str, Any]]]:
+            async with sem:
+                started = time.monotonic()
+                flag: list[bool] = []
+                tok = _request_failed_var.set(flag)
+                try:
+                    raw_items = await self._fetch_search_items(**kwargs)
+                    elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
+                    return idx_label, is_adult_idx, elapsed_ms, raw_items
+                finally:
+                    _request_failed_var.reset(tok)
+                    elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
+                    if vault_unlocked or not is_adult_idx:
+                        indexer_timings[idx_label] = max(indexer_timings.get(idx_label, 0), elapsed_ms)
+                        if flag and idx_label not in failed_indexers:
+                            failed_indexers.append(idx_label)
+
+        task_info: dict[asyncio.Task[tuple[str, bool, int, list[dict[str, Any]]]], tuple[str, bool]] = {}
+        skipped_slow: list[str] = []
+
+        if indexer_ids:
+            for idx_id in indexer_ids:
+                meta = indexer_meta.get(idx_id)
+                idx_name = meta[0] if meta is not None else str(idx_id)
+                idx_buckets = meta[1] if meta is not None else set()
+                is_adult_idx = (
+                    matches_adult_marker(idx_name)
+                    or canonical_preview_indexer(idx_name) is not None
+                    or "xxx" in idx_name.lower()
+                    or (6000 in idx_buckets and not (idx_buckets - {6000}))
+                )
+                if is_adult_idx and not vault_unlocked:
+                    continue
+
+                is_slow = _is_slow_indexer(idx_name)
+                if is_slow and not deep:
+                    if idx_name not in skipped_slow:
+                        skipped_slow.append(idx_name)
+                    continue
+
+                if meta is not None:
+                    idx_cats = sorted(wanted & idx_buckets) if idx_buckets else []
+                    if idx_cats:
+                        per_idx_categories = idx_cats
+                    elif is_adult_idx:
+                        per_idx_categories = []
+                    else:
+                        per_idx_categories = categories
+                else:
+                    per_idx_categories = categories
+
+                req_timeout = slow_timeout if (deep and is_slow) else fast_timeout
+                for q in query_variants:
+                    t = asyncio.create_task(
+                        _bounded_fetch(
+                            idx_label=idx_name,
+                            is_adult_idx=is_adult_idx,
+                            query=q,
+                            categories=per_idx_categories,
+                            limit=limit,
+                            indexer_id=idx_id,
+                            timeout_seconds=req_timeout,
+                        )
+                    )
+                    task_info[t] = (idx_name, is_adult_idx)
+        else:
+            for q in query_variants:
+                t = asyncio.create_task(
+                    _bounded_fetch(
+                        idx_label="aggregate",
+                        is_adult_idx=False,
+                        query=q,
+                        categories=categories,
+                        limit=limit,
+                        indexer_id=None,
+                        timeout_seconds=slow_timeout if deep else fast_timeout,
+                    )
+                )
+                task_info[t] = ("aggregate", False)
+
+        pending: set[asyncio.Task[tuple[str, bool, int, list[dict[str, Any]]]]] = set(task_info.keys())
+        timed_out_indexers: list[str] = []
+        cancelled_disconnect = False
+
+        try:
+            while pending:
+                if is_disconnected is not None and await is_disconnected():
+                    cancelled_disconnect = True
+                    break
+
+                # Harvest tasks that already completed (e.g. while suspended at a previous yield)
+                # before checking the deadline so on-time indexers are never marked timed out.
+                already_done = {t for t in pending if t.done()}
+                if already_done:
+                    pending -= already_done
+                    done = already_done
+                else:
+                    remaining = deadline - (time.monotonic() - search_started)
+                    if remaining <= 0:
+                        break
+                    wait_slice = min(0.25, remaining)
+                    done, pending = await asyncio.wait(
+                        pending,
+                        timeout=wait_slice,
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+
+                for task in done:
+                    idx_name, is_adult_idx = task_info[task]
+                    try:
+                        label, _, elapsed_ms, raw_batch = task.result()
+                        sanitized = self._sanitize_items(raw_batch, vault_unlocked=vault_unlocked)
+                    except Exception:
+                        if (vault_unlocked or not is_adult_idx) and idx_name not in timed_out_indexers:
+                            timed_out_indexers.append(idx_name)
+                        continue
+                    if vault_unlocked or not is_adult_idx:
+                        yield {
+                            "kind": "batch",
+                            "indexer": label,
+                            "duration_ms": elapsed_ms,
+                            "items": sanitized,
+                        }
+
+            if pending:
+                for task in pending:
+                    idx_name, is_adult_idx = task_info[task]
+                    if (
+                        not cancelled_disconnect
+                        and (vault_unlocked or not is_adult_idx)
+                        and idx_name not in timed_out_indexers
+                    ):
+                        timed_out_indexers.append(idx_name)
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
+                pending.clear()
+        finally:
+            if pending:
+                for task in pending:
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
+                pending.clear()
+
+        for name in failed_indexers:
+            if name not in timed_out_indexers:
+                timed_out_indexers.append(name)
+
+        yield {
+            "kind": "summary",
+            "timed_out_indexers": timed_out_indexers,
+            "skipped_indexers": skipped_slow,
+            "indexer_timings": indexer_timings,
+            "cancelled": cancelled_disconnect,
+        }
 
     async def get_health_and_indexer_status(self) -> ProwlarrHealthStatusPayload:
         """Fetch Prowlarr indexer definitions, indexerstatus backoff records, and health warnings."""

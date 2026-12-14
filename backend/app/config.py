@@ -67,6 +67,7 @@ class Settings(BaseSettings):
     PROWLARR_URL: str = "http://127.0.0.1:9696"
     PROWLARR_API_KEY: str = ""
     SEARCH_DEADLINE_SECONDS: float = 4.0
+    SEARCH_STREAM_DEADLINE_SECONDS: float = 8.0
     # Log 1 in N successful requests to frontend polling endpoints (0 = never); errors are always logged.
     REQUEST_LOG_SAMPLE_QUIET: int = 60
     # Days to keep audit/search log rows (0 = keep forever).

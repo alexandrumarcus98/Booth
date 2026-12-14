@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   canExpandFormat,
+  collectNewPendingResults,
   isAdultCategory,
   isNonAdultRow,
   matchesClientCategory,
@@ -232,5 +233,31 @@ describe('matchesClientCategory, sortSearchResults, mergeSearchResults, and canE
     expect(canExpandFormat('mp4', false)).toBe(false);
     expect(canExpandFormat('vr', false)).toBe(false);
     expect(canExpandFormat('vr', true)).toBe(true);
+  });
+
+  it('queues only genuinely new pending stream batches and applies server final ranking on Smart sort', () => {
+    const rendered = [
+      makeSearchItem({ guid: 'r1', title: 'Movie 1080p', category: 'Movies', info_hash: '1'.repeat(40), seeders: 20 }),
+    ];
+    const pending = collectNewPendingResults(rendered, [], [
+      makeSearchItem({ guid: 'r1-dup', title: 'Movie 1080p', category: 'Movies', info_hash: '1'.repeat(40), seeders: 30 }),
+      makeSearchItem({ guid: 'r2', title: 'Movie 2160p', category: 'Movies', info_hash: '2'.repeat(40), seeders: 50 }),
+    ]);
+    expect(pending.map((r) => r.guid)).toEqual(['r2']);
+
+    const pending2 = collectNewPendingResults(rendered, pending, [
+      makeSearchItem({ guid: 'r2', title: 'Movie 2160p', category: 'Movies', info_hash: '2'.repeat(40), seeders: 50 }),
+      makeSearchItem({ guid: 'r3', title: 'Movie 720p', category: 'Movies', info_hash: '3'.repeat(40), seeders: 10 }),
+    ]);
+    expect(pending2.map((r) => r.guid)).toEqual(['r2', 'r3']);
+
+    const all = [...rendered, ...pending2];
+    const ranking = new Map<string, number>([
+      ['r3', 0],
+      ['r1', 1],
+      ['r2', 2],
+    ]);
+    expect(sortSearchResults(all, 'smart', ranking).map((r) => r.guid)).toEqual(['r3', 'r1', 'r2']);
+    expect(sortSearchResults(all, 'seeders', ranking).map((r) => r.guid)).toEqual(['r2', 'r1', 'r3']);
   });
 });
