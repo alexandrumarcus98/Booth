@@ -8,6 +8,8 @@ import { ReleaseDetailModal } from './ReleaseDetailModal';
 import { ResultRow } from './ResultRow';
 import { SearchFilters } from './SearchFilters';
 import {
+  canExpandFormat,
+  formatExpandLabel,
   formatMediaSub,
   isAdultCategory,
   isEditableElement,
@@ -99,7 +101,7 @@ export default function SearchView({
 
   return (
     <section ref={searchRootRef} className="bp-container" aria-label="Search">
-      <LoadingBar active={search.searching} />
+      <LoadingBar active={search.searching || search.expandingFormat} />
       <header className="ws-page-head">
         <div>
           <nav className="ws-breadcrumb" aria-label="Breadcrumb">
@@ -128,24 +130,9 @@ export default function SearchView({
         onChangeQuery={(value) => search.dispatch({ type: 'SET_QUERY', query: value })}
         onSetSuggestOpen={search.setSuggestOpen}
         onSetActiveSuggestIdx={search.setActiveSuggestIdx}
-        onSelectCategory={(cat, nextFmt) => {
-          search.dispatch({ type: 'SET_CATEGORY', category: cat, formatFilter: nextFmt });
-          if (search.query.trim()) {
-            void search.runSearch(search.query, cat, search.deep, 1, nextFmt, search.sortBy);
-          }
-        }}
-        onSelectFormat={(fmt) => {
-          search.dispatch({ type: 'SET_FORMAT', formatFilter: fmt });
-          if (search.query.trim()) {
-            void search.runSearch(search.query, search.category, search.deep, 1, fmt, search.sortBy);
-          }
-        }}
-        onSelectSort={(sort) => {
-          search.dispatch({ type: 'SET_SORT', sortBy: sort });
-          if (search.query.trim()) {
-            void search.runSearch(search.query, search.category, search.deep, 1, search.formatFilter, sort);
-          }
-        }}
+        onSelectCategory={(cat, nextFmt) => search.selectCategory(cat, nextFmt)}
+        onSelectFormat={(fmt) => search.selectFormat(fmt)}
+        onSelectSort={(sort) => search.selectSort(sort)}
         onToggleDeep={(nextDeep) => search.dispatch({ type: 'SET_DEEP', deep: nextDeep })}
         onSubmitSearch={(overrideQuery) => {
           const targetQ = overrideQuery ?? search.query;
@@ -179,6 +166,19 @@ export default function SearchView({
                 {search.totalPages > 1 ? `Page ${search.page} of ${search.totalPages} · ` : ''}
                 {SORT_OPTIONS.find((o) => o.key === search.sortBy)?.label}
               </span>
+              {canExpandFormat(search.formatFilter, vaultUnlocked) && !search.formatExpanded && (
+                <button
+                  type="button"
+                  className="bp-pill bp-pill-ghost"
+                  disabled={search.searching || search.expandingFormat}
+                  onClick={() => void search.expandFormatSearch()}
+                  title={`Query indexers explicitly with ${formatExpandLabel(search.formatFilter)} terms`}
+                >
+                  {search.expandingFormat
+                    ? `Finding ${formatExpandLabel(search.formatFilter)}…`
+                    : `Find more ${formatExpandLabel(search.formatFilter)}`}
+                </button>
+              )}
               <button
                 type="button"
                 className="bp-pill bp-pill-ghost"
@@ -260,9 +260,22 @@ export default function SearchView({
           })()}
 
           {search.results.length === 0 && !search.searching ? (
-            <p className="bp-muted" style={{ margin: '4px 0 0' }}>
-              No results. Try Deep search in the filters, or a shorter query.
-            </p>
+            <div className="bp-muted" style={{ margin: '4px 0 0', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+              <span>
+                {search.rawResultCount > 0 && search.formatFilter !== 'all'
+                  ? `No ${formatExpandLabel(search.formatFilter)} releases in the ${search.rawResultCount} cached results.`
+                  : 'No results. Try Deep search in the filters, or a shorter query.'}
+              </span>
+              {search.formatFilter !== 'all' && (
+                <button
+                  type="button"
+                  className="bp-pill bp-pill-ghost"
+                  onClick={() => search.selectFormat('all')}
+                >
+                  Show all formats
+                </button>
+              )}
+            </div>
           ) : (
             <div ref={resultsRef} className={`ws-result-table${compact ? ' is-compact' : ''}`} role="list">
               <div className="ws-result-headrow" aria-hidden="true">
@@ -319,7 +332,7 @@ export default function SearchView({
                 type="button"
                 className="bp-pill bp-pill-ghost"
                 disabled={search.page <= 1 || search.searching}
-                onClick={() => void search.runSearch(search.query, search.category, search.deep, search.page - 1)}
+                onClick={() => search.selectPage(search.page - 1)}
               >
                 Previous
               </button>
@@ -330,7 +343,7 @@ export default function SearchView({
                 type="button"
                 className="bp-pill bp-pill-ghost"
                 disabled={search.page >= search.totalPages || search.searching}
-                onClick={() => void search.runSearch(search.query, search.category, search.deep, search.page + 1)}
+                onClick={() => search.selectPage(search.page + 1)}
               >
                 Next
               </button>

@@ -28,7 +28,125 @@ export const SORT_OPTIONS: Array<{ key: SortKey; label: string }> = [
 ];
 
 export const PAGE_SIZE = 20;
+export const MAX_CLIENT_RESULTS = 500;
 export const ZOOM_LEVELS = [1, 1.5, 2, 3] as const;
+
+// Parity with backend/app/services/search_scoring.py:matches_format_filter
+const RES_2160_RE = /\b(?:2160p|4k|uhd)\b/i;
+const RES_1080_RE = /\b(?:1080p|fhd)\b/i;
+const RES_720_RE = /\b720p\b/i;
+const RES_480_RE = /\b(?:480p|360p|sd|dvdrip|web-?sd)\b/i;
+const RES_VR_RE = /\b(?:vr|vr180|180x180|360x180|sbs|oculus|gearvr)\b/i;
+const CODEC_HEVC_RE = /\b(?:hevc|x265|h\.?265)\b/i;
+const FORMAT_MP4_RE = /(?:\.mp4\b|\bmp4\b)/i;
+
+export function matchesFormatFilter(item: SearchResultItem, formatFilter: FormatKey | string): boolean {
+  const fmt = (formatFilter || 'all').trim().toLowerCase();
+  if (!fmt || fmt === 'all') return true;
+  const title = (item.title || '').replace(/_/g, ' ');
+  const resLabel = (item.res || '').toLowerCase();
+  if (fmt === '2160p') return RES_2160_RE.test(title) || resLabel.includes('2160p') || resLabel.includes('4k');
+  if (fmt === '1080p') return RES_1080_RE.test(title) || resLabel.includes('1080p');
+  if (fmt === '720p') return RES_720_RE.test(title) || resLabel.includes('720p');
+  if (fmt === '480p') return RES_480_RE.test(title) || resLabel.includes('480p');
+  if (fmt === 'vr') return RES_VR_RE.test(title) || resLabel.includes('vr');
+  if (fmt === 'mp4') return FORMAT_MP4_RE.test(title);
+  if (fmt === 'hevc') return CODEC_HEVC_RE.test(title);
+  return true;
+}
+
+export function isAdultResultRow(item: SearchResultItem): boolean {
+  if (item.is_adult || item.preview_token || isAdultCategory(item.category)) return true;
+  return typeof item.category_id === 'number' && item.category_id >= 6000 && item.category_id < 7000;
+}
+
+export function matchesClientCategory(
+  item: SearchResultItem,
+  category: CategoryKey,
+  fetchedCategory: CategoryKey = 'all',
+): boolean {
+  if (category === 'all') return true;
+  const adult = isAdultResultRow(item);
+  if (category === 'adult') return adult;
+  if (adult) return false;
+  if (fetchedCategory === category) return true;
+
+  const catId = typeof item.category_id === 'number' ? item.category_id : null;
+  const catText = (item.category || '').toLowerCase();
+  if (category === 'tv') {
+    if (catId !== null && catId >= 5000 && catId < 6000) return true;
+    return /\btv\b|series|shows/.test(catText);
+  }
+  if (category === 'movies') {
+    if (catId !== null && catId >= 2000 && catId < 3000) return true;
+    if (catId !== null && catId >= 5000 && catId < 6000) return false;
+    if (/\btv\b|series|shows/.test(catText)) return false;
+    return /movie|film/.test(catText);
+  }
+  return true;
+}
+
+export function sortSearchResults(items: SearchResultItem[], sortBy: SortKey): SearchResultItem[] {
+  const out = [...items];
+  if (sortBy === 'seeders') {
+    out.sort((a, b) => (b.seeders ?? 0) - (a.seeders ?? 0));
+  } else if (sortBy === 'size_desc') {
+    out.sort((a, b) => (b.size ?? 0) - (a.size ?? 0));
+  } else if (sortBy === 'size_asc') {
+    out.sort((a, b) => (a.size ?? 0) - (b.size ?? 0));
+  } else if (sortBy === 'newest') {
+    out.sort((a, b) => (b.publish_date || '').localeCompare(a.publish_date || ''));
+  } else {
+    out.sort((a, b) => {
+      const pickDiff = (b.ai_pick ? 1 : 0) - (a.ai_pick ? 1 : 0);
+      if (pickDiff !== 0) return pickDiff;
+      const scoreA = a.muuvies_score ?? a.quality_score ?? 0;
+      const scoreB = b.muuvies_score ?? b.quality_score ?? 0;
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      return (b.seeders ?? 0) - (a.seeders ?? 0);
+    });
+  }
+  return out;
+}
+
+function itemMergeKey(item: SearchResultItem): string {
+  const ih = (item.info_hash || '').trim().toLowerCase();
+  return ih.length >= 32 ? `ih:${ih}` : `g:${item.guid}`;
+}
+
+export function mergeSearchResults(
+  existing: SearchResultItem[],
+  incoming: SearchResultItem[],
+): { merged: SearchResultItem[]; added: number } {
+  const byKey = new Map<string, SearchResultItem>();
+  for (const item of existing) {
+    byKey.set(itemMergeKey(item), item);
+  }
+  let added = 0;
+  for (const item of incoming) {
+    const key = itemMergeKey(item);
+    const prev = byKey.get(key);
+    if (!prev) {
+      byKey.set(key, item);
+      added += 1;
+    } else if ((item.seeders ?? 0) > (prev.seeders ?? 0)) {
+      byKey.set(key, { ...prev, ...item, ai_pick: prev.ai_pick || item.ai_pick });
+    }
+  }
+  return { merged: Array.from(byKey.values()).slice(0, MAX_CLIENT_RESULTS), added };
+}
+
+const EXPANDABLE_FORMATS = new Set<FormatKey>(['2160p', '1080p', '720p', '480p', 'vr']);
+
+export function canExpandFormat(formatFilter: FormatKey, vaultUnlocked: boolean): boolean {
+  if (!EXPANDABLE_FORMATS.has(formatFilter)) return false;
+  if (formatFilter === 'vr' && !vaultUnlocked) return false;
+  return true;
+}
+
+export function formatExpandLabel(formatFilter: FormatKey): string {
+  return FORMAT_OPTIONS.find((opt) => opt.key === formatFilter)?.label ?? formatFilter;
+}
 
 // One muted line of release facts: resolution, type, indexer, then quality badges
 // with the resolution duplicates ("4K UHD" next to "2160p") dropped.

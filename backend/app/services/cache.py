@@ -162,15 +162,19 @@ def make_search_cache_key(
     vault_unlocked: bool,
     ai_smart_search: bool = False,
     deep: bool = False,
-    format_filter: str = "all",
+    expand_format: str | None = None,
 ) -> str:
-    """Canonical cache key for Prowlarr + heuristic enriched results."""
+    """Canonical cache key for Prowlarr + heuristic enriched results.
+
+    Format filtering runs on the cached result set rather than varying this key.
+    Only explicit resolution query expansion ("Find more <res>") gets its own key.
+    """
     base = f"{query.strip().lower()}_{category.strip().lower()}_{vault_unlocked}"
     if deep:
         base = f"{base}_deep"
-    fmt = (format_filter or "all").strip().lower()
-    if fmt and fmt != "all":
-        base = f"{base}_fmt:{fmt}"
+    exp = (expand_format or "").strip().lower()
+    if exp and exp != "all":
+        base = f"{base}_expand:{exp}"
     return base
 
 

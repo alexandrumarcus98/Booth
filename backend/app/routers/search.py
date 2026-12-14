@@ -172,20 +172,29 @@ def _annotate_actionable_releases(
 
 
 _CACHE_QUERY_RE = re.compile(r"[^a-z0-9]+")
+MAX_SEARCH_RESULTS = 500
+_EXPANDABLE_FORMATS = frozenset({"2160p", "1080p", "720p", "480p", "vr"})
 
 
 def _prowlarr_cache_key(
     query: str,
     category: str,
     vault_unlocked: bool,
-    format_filter: str = "all",
-) -> tuple[str, str, bool, str]:
-    """Canonical TTL cache key keeping qualifiers (e.g. 2160p/4k), format filter, and Adult Vault state distinct."""
+    expand_format: str | None = None,
+) -> tuple[str, str, bool] | tuple[str, str, bool, str]:
+    """Canonical TTL cache key keeping qualifiers (e.g. 2160p/4k) and Adult Vault state distinct.
+
+    format_filter is excluded so switching formats reuses the same upstream set.
+    Only explicit resolution expansion ("Find more <res>") caches under its own key.
+    """
     decomposed = unicodedata.normalize("NFKD", query or "")
     ascii_lower = decomposed.encode("ascii", "ignore").decode("ascii").lower()
     norm_q = _CACHE_QUERY_RE.sub(" ", ascii_lower).strip()
-    fmt = (format_filter or "all").strip().lower() or "all"
-    return (norm_q, category.strip().lower(), bool(vault_unlocked), fmt)
+    cat = category.strip().lower()
+    exp = (expand_format or "").strip().lower()
+    if exp and exp != "all":
+        return (norm_q, cat, bool(vault_unlocked), f"expand:{exp}")
+    return (norm_q, cat, bool(vault_unlocked))
 
 
 async def _fetch_prowlarr_with_cache(
@@ -193,9 +202,9 @@ async def _fetch_prowlarr_with_cache(
     category: str,
     vault_unlocked: bool,
     limit: int,
-    format_filter: str = "all",
+    expand_format: str | None = None,
 ) -> list[dict[str, Any]]:
-    key = _prowlarr_cache_key(query, category, vault_unlocked, format_filter=format_filter)
+    key = _prowlarr_cache_key(query, category, vault_unlocked, expand_format=expand_format)
     deep_mode = _search_deep_var.get()
     if not deep_mode:
         cached = _PROWLARR_CACHE.get(key)
@@ -208,8 +217,9 @@ async def _fetch_prowlarr_with_cache(
         "vault_unlocked": vault_unlocked,
         "limit": limit,
     }
-    if (format_filter or "all").strip().lower() != "all":
-        search_kwargs["format_filter"] = format_filter
+    exp = (expand_format or "").strip().lower()
+    if exp and exp != "all":
+        search_kwargs["format_filter"] = exp
     meta_sink = _search_meta_var.get()
     if meta_sink is None:
         meta_sink = {}
@@ -230,7 +240,7 @@ async def _fetch_deep_search_lists(
     category: str,
     vault_unlocked: bool,
     limit: int,
-    format_filter: str = "all",
+    expand_format: str | None = None,
 ) -> list[tuple[str, list[dict[str, Any]]]]:
     """Execute uncached expanded queries with Semaphore(2) and 200ms stagger to avoid 429."""
     sem = asyncio.Semaphore(2)
@@ -240,7 +250,7 @@ async def _fetch_deep_search_lists(
         else [
             q
             for q in queries
-            if _PROWLARR_CACHE.get(_prowlarr_cache_key(q, category, vault_unlocked, format_filter=format_filter))
+            if _PROWLARR_CACHE.get(_prowlarr_cache_key(q, category, vault_unlocked, expand_format=expand_format))
             is None
         ]
     )
@@ -249,11 +259,11 @@ async def _fetch_deep_search_lists(
     async def _run_one(q: str) -> list[dict[str, Any]]:
         delay_idx = stagger_index.get(q)
         if delay_idx is None:
-            return await _fetch_prowlarr_with_cache(q, category, vault_unlocked, limit, format_filter=format_filter)
+            return await _fetch_prowlarr_with_cache(q, category, vault_unlocked, limit, expand_format=expand_format)
         if delay_idx > 0:
             await asyncio.sleep(0.2 * delay_idx)
         async with sem:
-            return await _fetch_prowlarr_with_cache(q, category, vault_unlocked, limit, format_filter=format_filter)
+            return await _fetch_prowlarr_with_cache(q, category, vault_unlocked, limit, expand_format=expand_format)
 
     raw_lists = await asyncio.gather(
         *[_run_one(q) for q in queries],
@@ -276,7 +286,7 @@ async def _execute_live_search(
     limit: int,
     db: AsyncSession | None = None,
     deep: bool = False,
-    format_filter: str = "all",
+    expand_format: str | None = None,
     meta_sink: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], SmartRankingSummary | None]:
     """Run Prowlarr lookup (cached) + FTS5 mirror + WSM/RRF deduplication + heuristic scoring."""
@@ -294,7 +304,7 @@ async def _execute_live_search(
                 category=category,
                 vault_unlocked=vault_unlocked,
                 limit=limit,
-                format_filter=format_filter,
+                expand_format=expand_format,
             )
             raw_results, history_res, library_matches = await asyncio.gather(
                 prowlarr_coro,
@@ -328,7 +338,7 @@ async def _execute_live_search(
                 category=category,
                 vault_unlocked=vault_unlocked,
                 limit=limit,
-                format_filter=format_filter,
+                expand_format=expand_format,
             )
             ranked_lists: list[list[dict[str, Any]]] = []
             for sub_q, raw_sub in sub_lists:
@@ -352,12 +362,13 @@ async def _execute_live_search(
         _search_deep_var.reset(deep_tok)
         _search_meta_var.reset(meta_tok)
 
-    score_query = f"{query} {format_filter}" if (format_filter or "all").strip().lower() == "2160p" else query
-    return ai_assistant.enrich_and_score_heuristically(
+    score_query = f"{query} {expand_format}" if (expand_format or "").strip().lower() == "2160p" else query
+    enriched, summary = ai_assistant.enrich_and_score_heuristically(
         query=score_query,
-        releases=merged_results,
+        releases=merged_results[:MAX_SEARCH_RESULTS],
         library_items=library_matches,
     )
+    return enriched[:MAX_SEARCH_RESULTS], summary
 
 
 @suggest_router.get("/suggest")
@@ -430,11 +441,12 @@ async def perform_search_get(
     q: str = Query(..., min_length=1),
     category: str = Query("All"),
     format_filter: str = Query("all"),
+    expand_format: bool = Query(False),
     deep: bool = Query(False),
     ai_curate: bool = Query(False),
     limit: int = Query(100, ge=1, le=200),
     page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=100),
+    page_size: int = Query(20, ge=1, le=MAX_SEARCH_RESULTS),
     sort_by: str = Query("smart"),
     session: dict = Depends(get_current_session),
     db: AsyncSession = Depends(get_db),
@@ -443,6 +455,7 @@ async def perform_search_get(
         query=q,
         category=category,
         format_filter=format_filter,
+        expand_format=expand_format,
         ai_smart_search=ai_curate,
         deep=deep,
         limit=limit,
@@ -480,13 +493,17 @@ async def perform_search(
     if normalized_fmt == "vr" and not vault_unlocked:
         normalized_fmt = "all"
 
+    active_expand_fmt: str | None = (
+        normalized_fmt if (payload.expand_format and normalized_fmt in _EXPANDABLE_FORMATS) else None
+    )
+
     is_prefetch = request.headers.get("x-prefetch", "").strip() == "1"
     cache_key = make_search_cache_key(
         payload.query,
         payload.category,
         vault_unlocked,
         deep=payload.deep,
-        format_filter=normalized_fmt,
+        expand_format=active_expand_fmt,
     )
 
     async def _bg_refresh_factory():
@@ -498,7 +515,7 @@ async def perform_search(
             limit=payload.limit,
             db=None,
             deep=payload.deep,
-            format_filter=normalized_fmt,
+            expand_format=active_expand_fmt,
             meta_sink=bg_meta,
         )
         # Never overwrite cached hits with a transient empty or timed-out partial result set.
@@ -518,7 +535,7 @@ async def perform_search(
             limit=payload.limit,
             db=db,
             deep=payload.deep,
-            format_filter=normalized_fmt,
+            expand_format=active_expand_fmt,
             meta_sink=search_meta,
         )
         if all_enriched and not search_meta.get("timed_out_indexers"):
@@ -540,7 +557,7 @@ async def perform_search(
                 search_meta.get("timed_out_indexers"),
             )
 
-    # Server-Side Format Filter & Sorting
+    # Server-Side Format Filter & Sorting (operates on the cached set; capped at MAX_SEARCH_RESULTS)
     sorted_items = [item for item in all_enriched if matches_format_filter(item, normalized_fmt)]
     sort_by = payload.sort_by.lower()
     if sort_by == "seeders":
@@ -574,9 +591,9 @@ async def perform_search(
                 library_items=[],
             )
 
-    # Server-Side Pagination
+    # Pagination (supports up to MAX_SEARCH_RESULTS so the browser can receive the full set once)
     total_found = len(sorted_items)
-    page_size = max(1, min(100, payload.page_size))
+    page_size = max(1, min(MAX_SEARCH_RESULTS, payload.page_size))
     total_pages = max(1, math.ceil(total_found / page_size))
     current_page = max(1, min(payload.page, total_pages))
 
@@ -635,7 +652,6 @@ async def curate_search_results(
         payload.query,
         payload.category,
         vault_unlocked,
-        format_filter=normalized_fmt,
     )
     cached_entry = search_cache.get(cache_key)
     if cached_entry is None:
@@ -644,7 +660,6 @@ async def curate_search_results(
             payload.category,
             vault_unlocked,
             deep=True,
-            format_filter=normalized_fmt,
         )
         cached_entry = search_cache.get(deep_key)
         if cached_entry is not None:

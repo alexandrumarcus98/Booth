@@ -71,6 +71,7 @@ export interface SearchMediaArgs {
   query: string;
   category: string;
   format_filter: string;
+  expand_format?: boolean;
   sort_by: string;
   deep: boolean;
   page?: number;
