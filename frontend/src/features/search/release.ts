@@ -86,7 +86,11 @@ export function matchesClientCategory(
   return true;
 }
 
-export function sortSearchResults(items: SearchResultItem[], sortBy: SortKey): SearchResultItem[] {
+export function sortSearchResults(
+  items: SearchResultItem[],
+  sortBy: SortKey,
+  rankingOrder?: Map<string, number> | null,
+): SearchResultItem[] {
   const out = [...items];
   if (sortBy === 'seeders') {
     out.sort((a, b) => (b.seeders ?? 0) - (a.seeders ?? 0));
@@ -98,6 +102,15 @@ export function sortSearchResults(items: SearchResultItem[], sortBy: SortKey): S
     out.sort((a, b) => (b.publish_date || '').localeCompare(a.publish_date || ''));
   } else {
     out.sort((a, b) => {
+      if (rankingOrder && rankingOrder.size > 0) {
+        const rankA = rankingOrder.get(a.guid);
+        const rankB = rankingOrder.get(b.guid);
+        if (rankA !== undefined && rankB !== undefined && rankA !== rankB) {
+          return rankA - rankB;
+        }
+        if (rankA !== undefined && rankB === undefined) return -1;
+        if (rankA === undefined && rankB !== undefined) return 1;
+      }
       const pickDiff = (b.ai_pick ? 1 : 0) - (a.ai_pick ? 1 : 0);
       if (pickDiff !== 0) return pickDiff;
       const scoreA = a.muuvies_score ?? a.quality_score ?? 0;
@@ -134,6 +147,24 @@ export function mergeSearchResults(
     }
   }
   return { merged: Array.from(byKey.values()).slice(0, MAX_CLIENT_RESULTS), added };
+}
+
+export function collectNewPendingResults(
+  rendered: SearchResultItem[],
+  pending: SearchResultItem[],
+  incoming: SearchResultItem[],
+): SearchResultItem[] {
+  const seen = new Set<string>();
+  for (const item of rendered) seen.add(itemMergeKey(item));
+  for (const item of pending) seen.add(itemMergeKey(item));
+  const next = [...pending];
+  for (const item of incoming) {
+    const key = itemMergeKey(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    next.push(item);
+  }
+  return next;
 }
 
 const EXPANDABLE_FORMATS = new Set<FormatKey>(['2160p', '1080p', '720p', '480p', 'vr']);

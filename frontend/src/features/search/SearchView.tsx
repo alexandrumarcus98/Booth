@@ -166,6 +166,17 @@ export default function SearchView({
                 {search.totalPages > 1 ? `Page ${search.page} of ${search.totalPages} · ` : ''}
                 {SORT_OPTIONS.find((o) => o.key === search.sortBy)?.label}
               </span>
+              {search.pendingMoreCount > 0 && (
+                <button
+                  type="button"
+                  className="bp-pill bp-pill-accent"
+                  aria-live="polite"
+                  onClick={() => search.applyPendingResults()}
+                  title="Merge newly arrived indexer results and apply final ranking"
+                >
+                  +{search.pendingMoreCount} more
+                </button>
+              )}
               {canExpandFormat(search.formatFilter, vaultUnlocked) && !search.formatExpanded && (
                 <button
                   type="button"
