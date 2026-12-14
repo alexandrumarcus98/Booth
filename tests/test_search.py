@@ -572,8 +572,8 @@ def test_underscore_resolutions_tv_profiles_and_preview_indexer_adult_flag(monke
 
 
 @pytest.mark.asyncio
-async def test_curator_uses_format_filter_cache_key():
-    """Formatted searches cache under format_filter and curator reads/updates the same key."""
+async def test_curator_shares_base_cache_key_across_format_filters():
+    """Format switches share one base cache key; curator filters candidates in-memory and updates the base key."""
     from unittest.mock import AsyncMock, patch
 
     from httpx import ASGITransport, AsyncClient
@@ -581,14 +581,16 @@ async def test_curator_uses_format_filter_cache_key():
     from backend.app.config import settings
     from backend.app.main import app
     from backend.app.schemas import SmartRankingSummary
-    from backend.app.services.cache import make_search_cache_key, search_cache
+    from backend.app.services.cache import _PROWLARR_CACHE, make_search_cache_key, search_cache
 
     search_cache.clear()
+    _PROWLARR_CACHE.clear()
     movie_rows = [
         {
             "guid": "m-4k",
             "title": "Blade.Runner.2049.2160p.WEB-DL.x265",
             "category": "Movies",
+            "category_id": 2000,
             "indexer": "MockMovies",
             "size": 12_000_000_000,
             "size_formatted": "11.18 GB",
@@ -601,6 +603,7 @@ async def test_curator_uses_format_filter_cache_key():
             "guid": "m-1080",
             "title": "Blade.Runner.2049.1080p.WEB-DL.x264",
             "category": "Movies",
+            "category_id": 2000,
             "indexer": "MockMovies",
             "size": 5_000_000_000,
             "size_formatted": "4.66 GB",
@@ -610,6 +613,7 @@ async def test_curator_uses_format_filter_cache_key():
             "info_hash": "b" * 40,
         },
     ]
+    mock_prowlarr = AsyncMock(return_value=movie_rows)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         assert (
@@ -624,7 +628,7 @@ async def test_curator_uses_format_filter_cache_key():
 
         with patch(
             "backend.app.services.prowlarr.prowlarr_client.search",
-            new=AsyncMock(return_value=movie_rows),
+            new=mock_prowlarr,
         ):
             s_res = await client.post(
                 "/api/search",
@@ -635,6 +639,22 @@ async def test_curator_uses_format_filter_cache_key():
                 },
             )
             assert s_res.status_code == 200
+            assert [r["guid"] for r in s_res.json()["results"]] == ["m-1080"]
+            assert mock_prowlarr.await_count == 1
+            assert "format_filter" not in mock_prowlarr.await_args.kwargs
+
+            # Switching 1080p -> 2160p reuses the cached set without calling Prowlarr again
+            s_res_4k = await client.post(
+                "/api/search",
+                json={
+                    "query": "Blade Runner",
+                    "category": "Movies",
+                    "format_filter": "2160p",
+                },
+            )
+            assert s_res_4k.status_code == 200
+            assert [r["guid"] for r in s_res_4k.json()["results"]] == ["m-4k"]
+            assert mock_prowlarr.await_count == 1
 
         from backend.app.ai_assistant import ai_assistant as ai_singleton
 
@@ -661,10 +681,170 @@ async def test_curator_uses_format_filter_cache_key():
             assert c_res.status_code == 200
             assert c_res.json()["ai_ranking"]["recommended_guid"] == "m-1080"
 
-        fmt_key = make_search_cache_key("Blade Runner", "Movies", False, format_filter="1080p")
-        updated = search_cache.get(fmt_key)
+        base_key = make_search_cache_key("Blade Runner", "Movies", False)
+        updated = search_cache.get(base_key)
         assert updated is not None
         assert updated[1].recommended_guid == "m-1080"
+
+
+@pytest.mark.asyncio
+async def test_explicit_expand_format_caches_separately_and_respects_vault():
+    """Explicit expand_format=True queries upstream with format_filter under its own cache key and obeys vault lock."""
+    from backend.app.services.cache import _PROWLARR_CACHE, make_search_cache_key, search_cache
+
+    search_cache.clear()
+    _PROWLARR_CACHE.clear()
+
+    base_rows = [
+        {
+            "guid": "opp-1080",
+            "title": "Oppenheimer.2023.1080p.WEB-DL.x264",
+            "category": "Movies/HD",
+            "category_id": 2040,
+            "indexer": "MockMovies",
+            "size": 4_500_000_000,
+            "size_formatted": "4.19 GB",
+            "seeders": 90,
+            "leechers": 4,
+            "magnet_url": "magnet:?xt=urn:btih:" + ("c" * 40),
+            "info_hash": "c" * 40,
+        }
+    ]
+    expanded_4k_rows = [
+        {
+            "guid": "opp-4k",
+            "title": "Oppenheimer.2023.2160p.UHD.BluRay.x265",
+            "category": "Movies/UHD",
+            "category_id": 2045,
+            "indexer": "MockMovies",
+            "size": 18_000_000_000,
+            "size_formatted": "16.76 GB",
+            "seeders": 65,
+            "leechers": 2,
+            "magnet_url": "magnet:?xt=urn:btih:" + ("d" * 40),
+            "info_hash": "d" * 40,
+        }
+    ]
+
+    async def fake_search(**kwargs):
+        if kwargs.get("format_filter") == "2160p":
+            return expanded_4k_rows
+        return base_rows
+
+    mock_prowlarr = AsyncMock(side_effect=fake_search)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (
+            await client.post(
+                "/api/auth/login",
+                json={
+                    "username": settings.ADMIN_USERNAME,
+                    "password": settings.ADMIN_PASSWORD,
+                },
+            )
+        ).status_code == 200
+
+        with patch("backend.app.services.prowlarr.prowlarr_client.search", new=mock_prowlarr):
+            # 1. Default full-set fetch (page_size=500) does not pass format_filter upstream
+            r1 = await client.post(
+                "/api/search",
+                json={"query": "Oppenheimer", "category": "All", "format_filter": "all", "page_size": 500},
+            )
+            assert r1.status_code == 200
+            assert r1.json()["results"][0]["category_id"] == 2040
+            assert mock_prowlarr.await_count == 1
+            assert "format_filter" not in mock_prowlarr.await_args.kwargs
+
+            # 2. Explicit "Find more 4K" triggers upstream expansion and caches under _expand:2160p
+            r2 = await client.post(
+                "/api/search",
+                json={
+                    "query": "Oppenheimer",
+                    "category": "All",
+                    "format_filter": "2160p",
+                    "expand_format": True,
+                    "page_size": 500,
+                },
+            )
+            assert r2.status_code == 200
+            assert [r["guid"] for r in r2.json()["results"]] == ["opp-4k"]
+            assert mock_prowlarr.await_count == 2
+            assert mock_prowlarr.await_args.kwargs.get("format_filter") == "2160p"
+            assert (
+                search_cache.get(make_search_cache_key("Oppenheimer", "All", False, expand_format="2160p")) is not None
+            )
+
+            # 3. Repeat explicit expansion hits expansion cache (no 3rd upstream call)
+            r3 = await client.post(
+                "/api/search",
+                json={
+                    "query": "Oppenheimer",
+                    "category": "All",
+                    "format_filter": "2160p",
+                    "expand_format": True,
+                    "page_size": 500,
+                },
+            )
+            assert r3.status_code == 200
+            assert [r["guid"] for r in r3.json()["results"]] == ["opp-4k"]
+            assert mock_prowlarr.await_count == 2
+
+            # 4. Vault locked: format_filter="vr" + expand_format=True is downgraded to "all" (never expands VR)
+            r_vr = await client.post(
+                "/api/search",
+                json={
+                    "query": "Oppenheimer",
+                    "category": "All",
+                    "format_filter": "vr",
+                    "expand_format": True,
+                    "page_size": 500,
+                },
+            )
+            assert r_vr.status_code == 200
+            assert r_vr.json()["format_filter"] == "all"
+            assert mock_prowlarr.await_count == 2
+
+            # 5. Vault locked: Adult category still returns stealth 404 even with expand_format=True
+            r_adult = await client.post(
+                "/api/search",
+                json={
+                    "query": "Oppenheimer",
+                    "category": "Adult",
+                    "format_filter": "2160p",
+                    "expand_format": True,
+                },
+            )
+            assert r_adult.status_code == 404
+
+            # 6. page_size=500 returns >100 rows without truncating at default limit=100
+            many_rows = [
+                {
+                    "guid": f"many-{i}",
+                    "title": f"Many.Movie.{2000 + (i % 25)}.1080p.WEB-DL-G{i}",
+                    "category": "Movies/HD",
+                    "category_id": 2040,
+                    "indexer": "MockMovies",
+                    "size": 4_000_000_000 + i * 10_000_000,
+                    "size_formatted": "3.73 GB",
+                    "seeders": 10 + i,
+                    "leechers": 1,
+                    "magnet_url": f"magnet:?xt=urn:btih:{i:040x}",
+                    "info_hash": f"{i:040x}",
+                }
+                for i in range(150)
+            ]
+            with patch(
+                "backend.app.services.prowlarr.prowlarr_client.search",
+                new=AsyncMock(return_value=many_rows),
+            ):
+                r_many = await client.post(
+                    "/api/search",
+                    json={"query": "ManyMovieTest", "category": "All", "page_size": 500},
+                )
+                assert r_many.status_code == 200
+                body_many = r_many.json()
+                assert body_many["total_found"] == 150
+                assert len(body_many["results"]) == 150
 
 
 @pytest.mark.asyncio
@@ -789,7 +969,7 @@ async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(
         assert 4 not in queried_indexers
         assert 3 not in queried_indexers
         # Partial results from a timed-out search must not pollute _PROWLARR_CACHE
-        assert _PROWLARR_CACHE.get(("dune deadline test", "movies", False, "all")) is None
+        assert _PROWLARR_CACHE.get(("dune deadline test", "movies", False)) is None
 
         # Locked vault session must never expose adult slow-indexer names in skipped_indexers
         monkeypatch.setattr(

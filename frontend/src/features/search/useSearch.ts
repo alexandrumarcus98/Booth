@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   muuviesApi,
   useAiPickMutation,
@@ -12,9 +12,17 @@ import type {
   SuggestionItem,
 } from '@/types/api';
 import {
+  canExpandFormat,
+  formatExpandLabel,
   isAdultCategory,
+  isAdultResultRow,
+  matchesClientCategory,
+  matchesFormatFilter,
+  MAX_CLIENT_RESULTS,
+  mergeSearchResults,
   PAGE_SIZE,
   resolveArrTarget,
+  sortSearchResults,
 } from './release';
 import type { CategoryKey, FormatKey, SearchUrlState, SortKey } from './types';
 
@@ -26,6 +34,29 @@ function buildUrlKey(state: SearchUrlState): string {
     sort: state.sort ?? 'smart',
     page: state.page && state.page > 1 ? state.page : 1,
   });
+}
+
+interface FetchedSetMeta {
+  query: string;
+  rawQuery: string;
+  category: CategoryKey;
+  deep: boolean;
+  vaultUnlocked: boolean;
+}
+
+function canReuseFetchedSet(
+  meta: FetchedSetMeta | null,
+  qText: string,
+  targetCat: CategoryKey,
+  deepFlag: boolean,
+  isVaultOpen: boolean,
+): boolean {
+  if (!meta) return false;
+  if (meta.query !== qText.trim().toLowerCase()) return false;
+  if (meta.deep !== deepFlag) return false;
+  if (meta.vaultUnlocked !== isVaultOpen) return false;
+  if (meta.category === targetCat) return true;
+  return meta.category === 'all' && (targetCat === 'movies' || targetCat === 'tv');
 }
 
 interface SearchQueryState {
@@ -63,11 +94,12 @@ function searchQueryReducer(state: SearchQueryState, action: SearchQueryAction):
         ...state,
         category: action.category,
         formatFilter: action.formatFilter ?? state.formatFilter,
+        page: 1,
       };
     case 'SET_FORMAT':
-      return { ...state, formatFilter: action.formatFilter };
+      return { ...state, formatFilter: action.formatFilter, page: 1 };
     case 'SET_SORT':
-      return { ...state, sortBy: action.sortBy };
+      return { ...state, sortBy: action.sortBy, page: 1 };
     case 'SET_DEEP':
       return { ...state, deep: action.deep };
     case 'SET_PAGE':
@@ -86,6 +118,7 @@ function searchQueryReducer(state: SearchQueryState, action: SearchQueryAction):
         ...state,
         formatFilter: state.formatFilter === 'vr' ? 'all' : state.formatFilter,
         category: state.category === 'adult' ? 'all' : state.category,
+        page: 1,
       };
     default:
       return state;
@@ -139,12 +172,13 @@ export function useSearch({
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [activeSuggestIdx, setActiveSuggestIdx] = useState(-1);
 
-  const [results, setResults] = useState<SearchResultItem[]>([]);
+  const [rawResults, setRawResults] = useState<SearchResultItem[]>([]);
+  const [fetchedMeta, setFetchedMeta] = useState<FetchedSetMeta | null>(null);
   const [resultsCategory, setResultsCategory] = useState<string>('all');
-  const [totalPages, setTotalPages] = useState(0);
-  const [totalFound, setTotalFound] = useState(0);
   const [hasSearched, setHasSearched] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [expandingFormat, setExpandingFormat] = useState(false);
+  const [expandedFormats, setExpandedFormats] = useState<FormatKey[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
 
   const [aiRanking, setAiRanking] = useState<AiRankingInfo | null>(null);
@@ -156,15 +190,62 @@ export function useSearch({
   const [grabNotice, setGrabNotice] = useState<string | null>(null);
 
   const searchAbortRef = useRef<AbortHandle | null>(null);
+  const expandAbortRef = useRef<AbortHandle | null>(null);
   const searchSeqRef = useRef(0);
   const suggestAbortRef = useRef<AbortHandle | null>(null);
   const prefetchAbortRef = useRef<AbortHandle | null>(null);
-  const latestResultsRef = useRef<SearchResultItem[]>([]);
-  latestResultsRef.current = results;
+  const latestRawResultsRef = useRef<SearchResultItem[]>([]);
+  latestRawResultsRef.current = rawResults;
+  const fetchedMetaRef = useRef<FetchedSetMeta | null>(null);
+  fetchedMetaRef.current = fetchedMeta;
   const vaultUnlockedRef = useRef(vaultUnlocked);
   vaultUnlockedRef.current = vaultUnlocked;
   const lastInitialQueryRef = useRef<string>('');
   const lastUrlKeyRef = useRef<string>(buildUrlKey({}));
+
+  const fetchedCategory: CategoryKey = fetchedMeta?.category ?? 'all';
+  const effectiveFormat: FormatKey = formatFilter === 'vr' && !vaultUnlocked ? 'all' : formatFilter;
+
+  const filteredSortedResults = useMemo(() => {
+    const filtered = rawResults.filter(
+      (item) =>
+        matchesClientCategory(item, category, fetchedCategory) &&
+        matchesFormatFilter(item, effectiveFormat),
+    );
+    return sortSearchResults(filtered, sortBy);
+  }, [rawResults, category, fetchedCategory, effectiveFormat, sortBy]);
+
+  const totalFound = filteredSortedResults.length;
+  const totalPages = totalFound > 0 ? Math.max(1, Math.ceil(totalFound / PAGE_SIZE)) : 1;
+  const effectivePage = Math.max(1, Math.min(page, totalPages));
+
+  const results = useMemo(() => {
+    const startIdx = (effectivePage - 1) * PAGE_SIZE;
+    return filteredSortedResults.slice(startIdx, startIdx + PAGE_SIZE);
+  }, [filteredSortedResults, effectivePage]);
+
+  const visibleAiRanking = useMemo(() => {
+    if (!aiRanking) return null;
+    if (!aiRanking.recommended_guid) return aiRanking;
+    const stillVisible = filteredSortedResults.some((item) => item.guid === aiRanking.recommended_guid);
+    return stillVisible ? aiRanking : null;
+  }, [aiRanking, filteredSortedResults]);
+
+  const syncUrlParams = useCallback(
+    (next: SearchUrlState) => {
+      lastUrlKeyRef.current = buildUrlKey(next);
+      onSyncSearchParams?.(next);
+    },
+    [onSyncSearchParams],
+  );
+
+  const abortInFlightSearches = useCallback(() => {
+    searchSeqRef.current += 1;
+    searchAbortRef.current?.abort();
+    expandAbortRef.current?.abort();
+    setSearching(false);
+    setExpandingFormat(false);
+  }, []);
 
   // The grab toast clears itself; errors stay until dismissed.
   useEffect(() => {
@@ -187,13 +268,13 @@ export function useSearch({
       if (!trimmed) return;
 
       if (syncUrl) {
-        const nextUrlState: SearchUrlState = { q: trimmed, cat, fmt, sort, page: targetPage };
-        lastUrlKeyRef.current = buildUrlKey(nextUrlState);
-        onSyncSearchParams?.(nextUrlState);
+        syncUrlParams({ q: trimmed, cat, fmt, sort, page: targetPage });
       }
 
       const prevSearch = searchAbortRef.current;
       prevSearch?.abort();
+      expandAbortRef.current?.abort();
+      setExpandingFormat(false);
       const seq = ++searchSeqRef.current;
 
       onBeforeSearch?.(trimmed, cat);
@@ -216,11 +297,11 @@ export function useSearch({
           {
             query: trimmed,
             category: cat,
-            format_filter: fmt,
-            sort_by: sort,
+            format_filter: 'all',
+            sort_by: 'smart',
             deep: deepFlag,
-            page: targetPage,
-            page_size: PAGE_SIZE,
+            page: 1,
+            page_size: MAX_CLIENT_RESULTS,
           },
           { forceRefetch: true, subscribe: false },
         ),
@@ -246,15 +327,23 @@ export function useSearch({
         const isVaultOpen = vaultUnlockedRef.current;
         if (!isVaultOpen && cat === 'adult') return;
 
-        const filtered = isVaultOpen
+        const safeItems = isVaultOpen
           ? res.results || []
-          : (res.results || []).filter((r) => !isAdultCategory(r.category) && !r.preview_token);
+          : (res.results || []).filter((r) => !isAdultResultRow(r));
 
-        setResults(filtered);
+        const nextMeta: FetchedSetMeta = {
+          query: trimmed.toLowerCase(),
+          rawQuery: trimmed,
+          category: cat,
+          deep: deepFlag,
+          vaultUnlocked: isVaultOpen,
+        };
+        fetchedMetaRef.current = nextMeta;
+        setFetchedMeta(nextMeta);
+        setRawResults(safeItems);
+        setExpandedFormats([]);
         setResultsCategory((res.category || cat).toLowerCase());
-        dispatch({ type: 'SET_PAGE', page: res.page || targetPage });
-        setTotalPages(res.total_pages || 1);
-        setTotalFound(isVaultOpen ? res.total_found ?? filtered.length : filtered.length);
+        dispatch({ type: 'SET_PAGE', page: targetPage });
         setAiRanking(res.ai_ranking ?? null);
         setHasSearched(true);
       } catch (err) {
@@ -270,8 +359,157 @@ export function useSearch({
         }
       }
     },
-    [dispatchReq, formatFilter, sortBy, onBeforeSearch, onSyncSearchParams],
+    [dispatchReq, formatFilter, sortBy, onBeforeSearch, syncUrlParams],
   );
+
+  // Instant client-side category, format, sort, and page controls
+  const selectCategory = useCallback(
+    (nextCat: CategoryKey, nextFmt: FormatKey) => {
+      dispatch({ type: 'SET_CATEGORY', category: nextCat, formatFilter: nextFmt });
+      const trimmed = query.trim();
+      if (!trimmed) return;
+      if (canReuseFetchedSet(fetchedMetaRef.current, trimmed, nextCat, deep, vaultUnlocked)) {
+        abortInFlightSearches();
+        syncUrlParams({ q: trimmed, cat: nextCat, fmt: nextFmt, sort: sortBy, page: 1 });
+        return;
+      }
+      void runSearch(trimmed, nextCat, deep, 1, nextFmt, sortBy);
+    },
+    [query, deep, vaultUnlocked, sortBy, abortInFlightSearches, syncUrlParams, runSearch],
+  );
+
+  const selectFormat = useCallback(
+    (nextFmt: FormatKey) => {
+      dispatch({ type: 'SET_FORMAT', formatFilter: nextFmt });
+      const trimmed = query.trim();
+      if (!trimmed) return;
+      if (canReuseFetchedSet(fetchedMetaRef.current, trimmed, category, deep, vaultUnlocked)) {
+        abortInFlightSearches();
+        syncUrlParams({ q: trimmed, cat: category, fmt: nextFmt, sort: sortBy, page: 1 });
+        return;
+      }
+      void runSearch(trimmed, category, deep, 1, nextFmt, sortBy);
+    },
+    [query, category, deep, vaultUnlocked, sortBy, abortInFlightSearches, syncUrlParams, runSearch],
+  );
+
+  const selectSort = useCallback(
+    (nextSort: SortKey) => {
+      dispatch({ type: 'SET_SORT', sortBy: nextSort });
+      const trimmed = query.trim();
+      if (!trimmed) return;
+      if (canReuseFetchedSet(fetchedMetaRef.current, trimmed, category, deep, vaultUnlocked)) {
+        abortInFlightSearches();
+        syncUrlParams({ q: trimmed, cat: category, fmt: formatFilter, sort: nextSort, page: 1 });
+        return;
+      }
+      void runSearch(trimmed, category, deep, 1, formatFilter, nextSort);
+    },
+    [query, category, deep, vaultUnlocked, formatFilter, abortInFlightSearches, syncUrlParams, runSearch],
+  );
+
+  const selectPage = useCallback(
+    (nextPage: number) => {
+      const clamped = Math.max(1, Math.min(nextPage, totalPages));
+      dispatch({ type: 'SET_PAGE', page: clamped });
+      const trimmed = query.trim();
+      if (trimmed) {
+        syncUrlParams({ q: trimmed, cat: category, fmt: formatFilter, sort: sortBy, page: clamped });
+      }
+    },
+    [totalPages, query, category, formatFilter, sortBy, syncUrlParams],
+  );
+
+  const expandFormatSearch = useCallback(async () => {
+    const baseMeta = fetchedMetaRef.current;
+    const isVaultOpen = vaultUnlockedRef.current;
+    if (
+      !baseMeta ||
+      searching ||
+      expandingFormat ||
+      !canExpandFormat(effectiveFormat, isVaultOpen)
+    ) {
+      return;
+    }
+
+    expandAbortRef.current?.abort();
+    let aborted = false;
+    setExpandingFormat(true);
+    setSearchError(null);
+
+    const req = dispatchReq(
+      muuviesApi.endpoints.searchMedia.initiate(
+        {
+          query: baseMeta.rawQuery,
+          category: baseMeta.category,
+          format_filter: effectiveFormat,
+          expand_format: true,
+          sort_by: 'smart',
+          deep: baseMeta.deep,
+          page: 1,
+          page_size: MAX_CLIENT_RESULTS,
+        },
+        { forceRefetch: true, subscribe: false },
+      ),
+    );
+    const handle: AbortHandle = {
+      abort: () => {
+        aborted = true;
+        req.abort();
+      },
+      isAborted: () => aborted,
+    };
+    expandAbortRef.current = handle;
+
+    try {
+      const res = await req.unwrap();
+      if (handle.isAborted()) return;
+      const currentMeta = fetchedMetaRef.current;
+      if (
+        !currentMeta ||
+        currentMeta.query !== baseMeta.query ||
+        currentMeta.category !== baseMeta.category ||
+        currentMeta.deep !== baseMeta.deep
+      ) {
+        return;
+      }
+      const stillVaultOpen = vaultUnlockedRef.current;
+      if (!stillVaultOpen && (baseMeta.category === 'adult' || effectiveFormat === 'vr')) return;
+
+      const incoming = stillVaultOpen
+        ? res.results || []
+        : (res.results || []).filter((r) => !isAdultResultRow(r));
+
+      const { merged, added } = mergeSearchResults(latestRawResultsRef.current, incoming);
+      setRawResults(merged);
+      setExpandedFormats((prev) => (prev.includes(effectiveFormat) ? prev : [...prev, effectiveFormat]));
+      const label = formatExpandLabel(effectiveFormat);
+      if (added > 0) {
+        dispatch({ type: 'SET_PAGE', page: 1 });
+        syncUrlParams({
+          q: baseMeta.rawQuery,
+          cat: category,
+          fmt: effectiveFormat,
+          sort: sortBy,
+          page: 1,
+        });
+        setGrabNotice(`Added ${added} more ${label} release${added === 1 ? '' : 's'}.`);
+      } else {
+        setGrabNotice(`No additional ${label} releases found.`);
+      }
+    } catch (err) {
+      if (handle.isAborted()) return;
+      const msg =
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Expanded search failed.';
+      setSearchError(msg);
+    } finally {
+      if (!handle.isAborted()) {
+        setExpandingFormat(false);
+      }
+    }
+  }, [searching, expandingFormat, effectiveFormat, category, sortBy, dispatchReq, syncUrlParams]);
 
   // Sync URL search params (initial load on /search?q=..., refresh, and Back/Forward)
   useEffect(() => {
@@ -300,19 +538,22 @@ export function useSearch({
     });
 
     if (incomingQ) {
+      if (canReuseFetchedSet(fetchedMetaRef.current, incomingQ, incomingCat, deep, vaultUnlockedRef.current)) {
+        abortInFlightSearches();
+        return;
+      }
       void runSearch(incomingQ, incomingCat, deep, incomingPage, incomingFmt, incomingSort, false);
     } else {
-      searchSeqRef.current += 1;
-      searchAbortRef.current?.abort();
-      setSearching(false);
-      setResults([]);
-      setTotalFound(0);
-      setTotalPages(0);
+      abortInFlightSearches();
+      setRawResults([]);
+      fetchedMetaRef.current = null;
+      setFetchedMeta(null);
+      setExpandedFormats([]);
       setHasSearched(false);
       setAiRanking(null);
       setSearchError(null);
     }
-  }, [urlSearch?.q, urlSearch?.cat, urlSearch?.fmt, urlSearch?.sort, urlSearch?.page, deep, runSearch]);
+  }, [urlSearch?.q, urlSearch?.cat, urlSearch?.fmt, urlSearch?.sort, urlSearch?.page, deep, abortInFlightSearches, runSearch]);
 
   // Run search automatically when initialQuery prop updates to a new non-empty value
   useEffect(() => {
@@ -331,26 +572,33 @@ export function useSearch({
     prevVaultUnlockedRef.current = vaultUnlocked;
     if (vaultUnlocked) return;
 
-    if (wasUnlocked && category === 'adult') {
+    if (wasUnlocked && (category === 'adult' || formatFilter === 'vr')) {
       searchAbortRef.current?.abort();
+      expandAbortRef.current?.abort();
       setSearching(false);
+      setExpandingFormat(false);
     }
     onVaultLockedCleanup?.(category === 'adult');
     setSuggestions((prev) => (prev.length === 0 ? prev : []));
+    setExpandedFormats((prev) => (prev.includes('vr') ? prev.filter((f) => f !== 'vr') : prev));
     if (formatFilter === 'vr' || category === 'adult') {
       dispatch({ type: 'VAULT_LOCKED' });
     }
-    if (category === 'adult') {
-      setResults([]);
-      setTotalFound(0);
-      setTotalPages(0);
+    if (category === 'adult' || fetchedMetaRef.current?.category === 'adult') {
+      setRawResults([]);
+      fetchedMetaRef.current = null;
+      setFetchedMeta(null);
       setAiRanking(null);
     } else {
-      const current = latestResultsRef.current;
-      const kept = current.filter((r) => !r.is_adult && !isAdultCategory(r.category) && !r.preview_token);
+      const current = latestRawResultsRef.current;
+      const kept = current.filter((r) => !isAdultResultRow(r));
       if (kept.length !== current.length) {
-        setResults(kept);
-        setTotalFound((t) => Math.max(0, t - (current.length - kept.length)));
+        setRawResults(kept);
+      }
+      if (fetchedMetaRef.current?.vaultUnlocked) {
+        const updatedMeta = { ...fetchedMetaRef.current, vaultUnlocked: false };
+        fetchedMetaRef.current = updatedMeta;
+        setFetchedMeta(updatedMeta);
       }
     }
   }, [vaultUnlocked, category, formatFilter, onVaultLockedCleanup]);
@@ -421,10 +669,12 @@ export function useSearch({
           {
             query: target.title,
             category,
-            format_filter: formatFilter,
-            sort_by: sortBy,
+            format_filter: 'all',
+            sort_by: 'smart',
             deep,
             limit: 60,
+            page: 1,
+            page_size: MAX_CLIENT_RESULTS,
             prefetch: true,
           },
           { subscribe: false },
@@ -440,12 +690,13 @@ export function useSearch({
       window.clearTimeout(timer);
       prefetchAbortRef.current?.abort();
     };
-  }, [dispatchReq, activeSuggestIdx, suggestOpen, suggestions, category, formatFilter, sortBy, deep]);
+  }, [dispatchReq, activeSuggestIdx, suggestOpen, suggestions, category, deep]);
 
   useEffect(() => {
     return () => {
       searchSeqRef.current += 1;
       searchAbortRef.current?.abort();
+      expandAbortRef.current?.abort();
       suggestAbortRef.current?.abort();
       prefetchAbortRef.current?.abort();
     };
@@ -454,25 +705,31 @@ export function useSearch({
   const clearSearch = useCallback(() => {
     searchSeqRef.current += 1;
     searchAbortRef.current?.abort();
-    lastUrlKeyRef.current = buildUrlKey({});
-    onSyncSearchParams?.({});
+    expandAbortRef.current?.abort();
+    syncUrlParams({});
     onClearSearch?.();
     setSearching(false);
+    setExpandingFormat(false);
+    setRawResults([]);
+    fetchedMetaRef.current = null;
+    setFetchedMeta(null);
+    setExpandedFormats([]);
+    setHasSearched(false);
     dispatch({ type: 'SET_QUERY', query: '' });
     setSuggestions([]);
     setSuggestOpen(false);
-  }, [onClearSearch, onSyncSearchParams]);
+  }, [onClearSearch, syncUrlParams]);
 
   const handleRecommendOne = useCallback(async () => {
-    if (category.toLowerCase() === 'adult' || results.length === 0 || aiLoading) return;
+    if (category.toLowerCase() === 'adult' || filteredSortedResults.length === 0 || aiLoading) return;
     setAiLoading(true);
     setAiError(null);
     try {
       const res = await aiPickMutation({
         query: query.trim(),
         category,
-        format_filter: formatFilter,
-        candidates: results.slice(0, 15),
+        format_filter: effectiveFormat,
+        candidates: filteredSortedResults.slice(0, 15),
       }).unwrap();
       setAiRanking(res);
     } catch (err) {
@@ -484,7 +741,7 @@ export function useSearch({
     } finally {
       setAiLoading(false);
     }
-  }, [aiPickMutation, category, results, aiLoading, query, formatFilter]);
+  }, [aiPickMutation, category, filteredSortedResults, aiLoading, query, effectiveFormat]);
 
   const handleQuickGrab = useCallback(
     async (item: SearchResultItem, stream = false) => {
@@ -560,10 +817,10 @@ export function useSearch({
   return {
     query,
     category,
-    formatFilter,
+    formatFilter: effectiveFormat,
     sortBy,
     deep,
-    page,
+    page: effectivePage,
     dispatch,
     suggestions,
     suggestOpen,
@@ -571,13 +828,16 @@ export function useSearch({
     activeSuggestIdx,
     setActiveSuggestIdx,
     results,
+    rawResultCount: rawResults.length,
     resultsCategory,
     totalPages,
     totalFound,
     hasSearched,
     searching,
+    expandingFormat,
+    formatExpanded: expandedFormats.includes(effectiveFormat),
     searchError,
-    aiRanking,
+    aiRanking: visibleAiRanking,
     aiLoading,
     aiError,
     grabbingMap,
@@ -585,6 +845,11 @@ export function useSearch({
     grabNotice,
     setGrabNotice,
     runSearch,
+    selectCategory,
+    selectFormat,
+    selectSort,
+    selectPage,
+    expandFormatSearch,
     clearSearch,
     handleRecommendOne,
     handleQuickGrab,

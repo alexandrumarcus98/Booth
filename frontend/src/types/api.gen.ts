@@ -1681,6 +1681,11 @@ export interface components {
              */
             deep: boolean;
             /**
+             * Expand Format
+             * @default false
+             */
+            expand_format: boolean;
+            /**
              * Format Filter
              * @default all
              */
@@ -1791,6 +1796,8 @@ export interface components {
             can_grab: boolean;
             /** Category */
             category: string;
+            /** Category Id */
+            category_id?: number | null;
             /** Download Url */
             download_url?: string | null;
             /** Guid */
@@ -3200,6 +3207,7 @@ export interface operations {
                 q: string;
                 category?: string;
                 format_filter?: string;
+                expand_format?: boolean;
                 deep?: boolean;
                 ai_curate?: boolean;
                 limit?: number;

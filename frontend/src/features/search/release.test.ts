@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canExpandFormat,
   isAdultCategory,
   isNonAdultRow,
+  matchesClientCategory,
+  matchesFormatFilter,
+  mergeSearchResults,
   normalizeMediaLookupKey,
   normRes,
   releaseFacts,
   resolveArrTarget,
   seedHealth,
+  sortSearchResults,
   splitReleaseTitle,
 } from './release';
 
@@ -116,5 +121,116 @@ describe('normalizeMediaLookupKey', () => {
     expect(normalizeMediaLookupKey('Oppenheimer.2023.2160p.REMUX.HEVC.mkv', 'Movies')).toBe(
       'movie:oppenheimer 2023',
     );
+  });
+});
+
+describe('matchesFormatFilter parity with backend matches_format_filter', () => {
+  it('matches resolution, codec, container, underscore titles, and res fallback accurately', () => {
+    const r4k = makeSearchItem({ guid: '1', title: 'Dune.2024.2160p.UHD.HEVC.MP4', category: 'Movies' });
+    const r4kAlias = makeSearchItem({ guid: '2', title: 'Dune 4K WEB-DL', category: 'Movies' });
+    const r1080 = makeSearchItem({ guid: '3', title: 'Dune_1080p_WEB-DL.x264', category: 'Movies' });
+    const rFhd = makeSearchItem({ guid: '4', title: 'Dune FHD', category: 'Movies', res: '1080p' });
+    const r720 = makeSearchItem({ guid: '5', title: 'Movie_720p_WEB-DL.MP4', category: 'Movies' });
+    const r480 = makeSearchItem({ guid: '6', title: 'Classic.DVDRip.x264', category: 'Movies' });
+    const rVr = makeSearchItem({ guid: '7', title: 'Scene.VR180.SBS.MP4', category: 'XXX/VR' });
+    const rHevc = makeSearchItem({ guid: '8', title: 'Show.S01E01.1080p.H.265', category: 'TV/HD' });
+
+    expect(matchesFormatFilter(r4k, 'all')).toBe(true);
+    expect(matchesFormatFilter(r4k, '2160p')).toBe(true);
+    expect(matchesFormatFilter(r4kAlias, '2160p')).toBe(true);
+    expect(matchesFormatFilter(r1080, '2160p')).toBe(false);
+    expect(matchesFormatFilter(r1080, '1080p')).toBe(true);
+    expect(matchesFormatFilter(rFhd, '1080p')).toBe(true);
+    expect(matchesFormatFilter(r720, '720p')).toBe(true);
+    expect(matchesFormatFilter(r480, '480p')).toBe(true);
+    expect(matchesFormatFilter(rVr, 'vr')).toBe(true);
+    expect(matchesFormatFilter(r1080, 'vr')).toBe(false);
+    expect(matchesFormatFilter(r720, 'mp4')).toBe(true);
+    expect(matchesFormatFilter(r1080, 'mp4')).toBe(false);
+    expect(matchesFormatFilter(r4k, 'hevc')).toBe(true);
+    expect(matchesFormatFilter(rHevc, 'hevc')).toBe(true);
+    expect(matchesFormatFilter(r1080, 'hevc')).toBe(false);
+  });
+});
+
+describe('matchesClientCategory, sortSearchResults, mergeSearchResults, and canExpandFormat', () => {
+  it('filters Movies and TV inside All while keeping adult rows out of non-adult categories', () => {
+    const movie = makeSearchItem({ guid: 'm1', title: 'Dune', category: 'Movies/UHD', category_id: 2045 });
+    const movieHdNullId = makeSearchItem({ guid: 'm2', title: 'Dune HD', category: 'Movies/HD', category_id: null });
+    const movieUhdNullId = makeSearchItem({ guid: 'm3', title: 'Dune UHD', category: 'Movies/UHD', category_id: null });
+    const tv = makeSearchItem({ guid: 't1', title: 'Severance S01', category: 'TV/HD', category_id: 5040 });
+    const adult = makeSearchItem({ guid: 'a1', title: 'Clip', category: 'XXX/HD', category_id: 6000, is_adult: true });
+
+    expect(matchesClientCategory(movie, 'movies', 'all')).toBe(true);
+    expect(matchesClientCategory(movieHdNullId, 'movies', 'all')).toBe(true);
+    expect(matchesClientCategory(movieUhdNullId, 'movies', 'all')).toBe(true);
+    expect(matchesClientCategory(tv, 'movies', 'all')).toBe(false);
+    expect(matchesClientCategory(adult, 'movies', 'all')).toBe(false);
+
+    expect(matchesClientCategory(tv, 'tv', 'all')).toBe(true);
+    expect(matchesClientCategory(movie, 'tv', 'all')).toBe(false);
+    expect(matchesClientCategory(adult, 'tv', 'all')).toBe(false);
+
+    expect(matchesClientCategory(adult, 'adult', 'all')).toBe(true);
+    expect(matchesClientCategory(movie, 'adult', 'all')).toBe(false);
+  });
+
+  it('sorts by smart rank, seeders, size, and newest without mutating input', () => {
+    const items = [
+      makeSearchItem({
+        guid: 'a',
+        title: 'A',
+        category: 'Movies',
+        size: 5000,
+        seeders: 10,
+        muuvies_score: 0.7,
+        publish_date: '2026-01-01T00:00:00Z',
+      }),
+      makeSearchItem({
+        guid: 'b',
+        title: 'B',
+        category: 'Movies',
+        size: 2000,
+        seeders: 100,
+        muuvies_score: 0.5,
+        publish_date: '2026-06-01T00:00:00Z',
+      }),
+      makeSearchItem({
+        guid: 'c',
+        title: 'C',
+        category: 'Movies',
+        size: 9000,
+        seeders: 40,
+        muuvies_score: 0.9,
+        ai_pick: true,
+        publish_date: '2026-03-01T00:00:00Z',
+      }),
+    ];
+
+    expect(sortSearchResults(items, 'smart').map((r) => r.guid)).toEqual(['c', 'a', 'b']);
+    expect(sortSearchResults(items, 'seeders').map((r) => r.guid)).toEqual(['b', 'c', 'a']);
+    expect(sortSearchResults(items, 'size_desc').map((r) => r.guid)).toEqual(['c', 'a', 'b']);
+    expect(sortSearchResults(items, 'size_asc').map((r) => r.guid)).toEqual(['b', 'a', 'c']);
+    expect(sortSearchResults(items, 'newest').map((r) => r.guid)).toEqual(['b', 'c', 'a']);
+    expect(items.map((r) => r.guid)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('merges expanded results deduplicating by info_hash/guid and enforces vault lock on VR expansion', () => {
+    const existing = [
+      makeSearchItem({ guid: 'g1', title: 'Movie 1080p', category: 'Movies', info_hash: 'a'.repeat(40), seeders: 20 }),
+    ];
+    const incoming = [
+      makeSearchItem({ guid: 'g1-dup', title: 'Movie 1080p', category: 'Movies', info_hash: 'A'.repeat(40), seeders: 45 }),
+      makeSearchItem({ guid: 'g2', title: 'Movie 2160p', category: 'Movies', info_hash: 'b'.repeat(40), seeders: 30 }),
+    ];
+    const { merged, added } = mergeSearchResults(existing, incoming);
+    expect(added).toBe(1);
+    expect(merged).toHaveLength(2);
+    expect(merged.find((r) => r.info_hash?.toLowerCase() === 'a'.repeat(40))?.seeders).toBe(45);
+
+    expect(canExpandFormat('2160p', false)).toBe(true);
+    expect(canExpandFormat('mp4', false)).toBe(false);
+    expect(canExpandFormat('vr', false)).toBe(false);
+    expect(canExpandFormat('vr', true)).toBe(true);
   });
 });

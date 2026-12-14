@@ -1470,6 +1470,11 @@
             "title": "Deep",
             "type": "boolean"
           },
+          "expand_format": {
+            "default": false,
+            "title": "Expand Format",
+            "type": "boolean"
+          },
           "format_filter": {
             "default": "all",
             "title": "Format Filter",
@@ -1661,6 +1666,17 @@
           "category": {
             "title": "Category",
             "type": "string"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
           },
           "download_url": {
             "anyOf": [
@@ -4218,6 +4234,16 @@
           },
           {
             "in": "query",
+            "name": "expand_format",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Expand Format",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
             "name": "deep",
             "required": false,
             "schema": {
@@ -4265,7 +4291,7 @@
             "required": false,
             "schema": {
               "default": 20,
-              "maximum": 100,
+              "maximum": 500,
               "minimum": 1,
               "title": "Page Size",
               "type": "integer"

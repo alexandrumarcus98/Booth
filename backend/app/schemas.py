@@ -109,6 +109,7 @@ class SearchRequest(BaseModel):
     query: str
     category: str = "All"  # All, Movies, TV Shows, Adult
     format_filter: str = "all"  # all, 2160p, 1080p, 720p, 480p, vr, mp4, hevc
+    expand_format: bool = False  # Explicit "Find more <res>" upstream query expansion
     ai_smart_search: bool = False
     deep: bool = False
     limit: int = 100
@@ -126,6 +127,7 @@ class SearchResultItem(BaseModel):
     guid: str
     title: str
     category: str
+    category_id: int | None = None
     indexer: str
     sources: list[str] = Field(default_factory=list)
     best_source: str | None = None
