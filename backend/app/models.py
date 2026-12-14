@@ -154,3 +154,21 @@ class PlaybackProgress(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
     user: Mapped[User] = relationship("User", back_populates="playback_progress")
+
+
+class ReleaseCache(Base):
+    __tablename__ = "release_cache"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    guid: Mapped[str] = mapped_column(String(512), unique=True, index=True, nullable=False)
+    normalized_title: Mapped[str] = mapped_column(String(512), index=True, nullable=False)
+    indexer: Mapped[str] = mapped_column(String(128), default="Unknown", nullable=False)
+    category: Mapped[str] = mapped_column(String(64), default="Other", nullable=False)
+    is_adult: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), index=True, nullable=False)
+    size: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    seeders: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    publish_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    payload: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    first_seen: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    last_seen: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True, nullable=False)
+    last_query: Mapped[str] = mapped_column(String(512), default="", index=True, nullable=False)

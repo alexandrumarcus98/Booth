@@ -17,13 +17,15 @@ import {
   formatExpandLabel,
   isAdultCategory,
   isAdultResultRow,
+  itemMergeKey,
   matchesClientCategory,
   matchesFormatFilter,
   MAX_CLIENT_RESULTS,
   mergeSearchResults,
   PAGE_SIZE,
+  refreshCachedRowsInPlace,
   resolveArrTarget,
-  sortSearchResults,
+  sortWithDisplayLock,
 } from './release';
 import type { CategoryKey, FormatKey, SearchUrlState, SortKey } from './types';
 
@@ -194,6 +196,7 @@ export function useSearch({
 
   const [rawResults, setRawResults] = useState<SearchResultItem[]>([]);
   const [appliedRanking, setAppliedRanking] = useState<string[] | null>(null);
+  const [lockedOrder, setLockedOrder] = useState<string[] | null>(null);
   const [pendingMoreCount, setPendingMoreCount] = useState(0);
   const [fetchedMeta, setFetchedMeta] = useState<FetchedSetMeta | null>(null);
   const [resultsCategory, setResultsCategory] = useState<string>('all');
@@ -252,8 +255,11 @@ export function useSearch({
         matchesClientCategory(item, category, fetchedCategory) &&
         matchesFormatFilter(item, effectiveFormat),
     );
-    return sortSearchResults(filtered, sortBy, rankingOrder);
-  }, [rawResults, category, fetchedCategory, effectiveFormat, sortBy, rankingOrder]);
+    return sortWithDisplayLock(filtered, sortBy, rankingOrder, lockedOrder);
+  }, [rawResults, category, fetchedCategory, effectiveFormat, sortBy, rankingOrder, lockedOrder]);
+
+  const displayedKeysRef = useRef<string[]>([]);
+  displayedKeysRef.current = filteredSortedResults.map(itemMergeKey);
 
   const totalFound = filteredSortedResults.length;
   const totalPages = totalFound > 0 ? Math.max(1, Math.ceil(totalFound / PAGE_SIZE)) : 1;
@@ -315,6 +321,7 @@ export function useSearch({
     const safeQueued = isVaultOpen ? queued : queued.filter((r) => !isAdultResultRow(r));
     const { merged } = mergeSearchResults(latestRawResultsRef.current, safeQueued);
     latestRawResultsRef.current = merged;
+    setLockedOrder(null);
     setRawResults(merged);
     if (nextRanking && nextRanking.length > 0) {
       setAppliedRanking(nextRanking);
@@ -394,6 +401,7 @@ export function useSearch({
         setFetchedMeta(nextMeta);
         setRawResults(safeItems);
         setAppliedRanking(null);
+        setLockedOrder(null);
         setExpandedFormats([]);
         setResultsCategory((res.category || cat).toLowerCase());
         setAiRanking(res.ai_ranking ?? null);
@@ -444,6 +452,7 @@ export function useSearch({
       userAcceptedUpdateRef.current = false;
       setPendingMoreCount(0);
       setAppliedRanking(null);
+      setLockedOrder(null);
       const seq = ++searchSeqRef.current;
 
       onBeforeSearch?.(trimmed, cat);
@@ -589,13 +598,25 @@ export function useSearch({
             markPaintedAfterFrame();
           }
         } else {
-          const nextPending = collectNewPendingResults(
+          // Refresh already-rendered cached rows in place (clearing "last seen N min ago") without shifting order.
+          const { nextRendered, refreshed, remainingIncoming } = refreshCachedRowsInPlace(
             latestRawResultsRef.current,
-            pendingResultsRef.current,
             batchItems,
           );
-          pendingResultsRef.current = nextPending;
-          setPendingMoreCount(nextPending.length);
+          if (refreshed) {
+            setLockedOrder((prev) => prev ?? displayedKeysRef.current);
+            latestRawResultsRef.current = nextRendered;
+            setRawResults(nextRendered);
+          }
+          if (remainingIncoming.length > 0) {
+            const nextPending = collectNewPendingResults(
+              latestRawResultsRef.current,
+              pendingResultsRef.current,
+              remainingIncoming,
+            );
+            pendingResultsRef.current = nextPending;
+            setPendingMoreCount(nextPending.length);
+          }
         }
       });
 
@@ -617,6 +638,7 @@ export function useSearch({
           pendingAiRankingRef.current = doneAi;
         } else {
           if ((!hasPaintedRows || userAcceptedUpdateRef.current) && ranking && ranking.length > 0) {
+            setLockedOrder(null);
             setAppliedRanking(ranking);
           }
           if (doneAi && !userPickedAiRef.current) {
@@ -646,6 +668,7 @@ export function useSearch({
   // Instant client-side category, format, sort, and page controls
   const selectCategory = useCallback(
     (nextCat: CategoryKey, nextFmt: FormatKey) => {
+      setLockedOrder(null);
       dispatch({ type: 'SET_CATEGORY', category: nextCat, formatFilter: nextFmt });
       const trimmed = query.trim();
       if (!trimmed) return;
@@ -661,6 +684,7 @@ export function useSearch({
 
   const selectFormat = useCallback(
     (nextFmt: FormatKey) => {
+      setLockedOrder(null);
       dispatch({ type: 'SET_FORMAT', formatFilter: nextFmt });
       const trimmed = query.trim();
       if (!trimmed) return;
@@ -676,6 +700,7 @@ export function useSearch({
 
   const selectSort = useCallback(
     (nextSort: SortKey) => {
+      setLockedOrder(null);
       dispatch({ type: 'SET_SORT', sortBy: nextSort });
       const trimmed = query.trim();
       if (!trimmed) return;
@@ -763,6 +788,7 @@ export function useSearch({
 
       const { merged, added } = mergeSearchResults(latestRawResultsRef.current, incoming);
       latestRawResultsRef.current = merged;
+      setLockedOrder(null);
       setRawResults(merged);
       if (pendingResultsRef.current.length > 0) {
         const remainingPending = collectNewPendingResults(merged, [], pendingResultsRef.current);
@@ -826,6 +852,7 @@ export function useSearch({
 
     if (incomingQ) {
       if (canReuseFetchedSet(fetchedMetaRef.current, incomingQ, incomingCat, deep, vaultUnlockedRef.current)) {
+        setLockedOrder(null);
         abortIncompatibleSearch(incomingQ, incomingCat, deep, vaultUnlockedRef.current);
         return;
       }
@@ -834,6 +861,7 @@ export function useSearch({
       abortInFlightSearches();
       setRawResults([]);
       setAppliedRanking(null);
+      setLockedOrder(null);
       fetchedMetaRef.current = null;
       setFetchedMeta(null);
       setExpandedFormats([]);

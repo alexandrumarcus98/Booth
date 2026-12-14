@@ -31,6 +31,11 @@ _FTS_AND_MIRROR_TABLES = frozenset(
         "library_items_fts_data",
         "library_items_fts_docsize",
         "library_items_fts_idx",
+        "release_cache_fts",
+        "release_cache_fts_config",
+        "release_cache_fts_data",
+        "release_cache_fts_docsize",
+        "release_cache_fts_idx",
         "sqlite_sequence",
     }
 )
