@@ -46,10 +46,15 @@ export function saveSidebarCollapsed(collapsed: boolean): void {
 export function readActivitySeenMs(): number {
   try {
     const raw = localStorage.getItem('muuvies_activity_seen_ms');
-    const parsed = raw ? Number(raw) : 0;
-    return Number.isFinite(parsed) ? parsed : 0;
+    if (raw !== null) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+    const now = Date.now();
+    localStorage.setItem('muuvies_activity_seen_ms', String(now));
+    return now;
   } catch {
-    return 0;
+    return Date.now();
   }
 }
 

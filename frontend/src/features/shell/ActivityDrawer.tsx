@@ -1,73 +1,36 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BellIcon, CloseIcon, MoonIcon, SegmentedTabs, SunIcon } from '@/components/ui';
-import { apiFetch } from '@/lib/api';
-import type { GrabHistoryItem, QueueTorrentItem, TelemetryResponse } from '@/types/api';
+import {
+  type ActivityEvent,
+  type ActivityFilter,
+  buildActivityExportJson,
+} from './activity';
 
-export type ActivityFilter = 'all' | 'snatches' | 'transfers' | 'system';
-
-interface ActivityEvent {
-  id: string;
-  kind: Exclude<ActivityFilter, 'all'>;
-  initials: string;
-  accent?: boolean;
-  actor: string;
-  action: string;
-  detail: string;
-  meta: string;
-  timestampMs: number;
-}
+export type { ActivityFilter } from './activity';
 
 export interface ActivityDrawerProps {
   open: boolean;
   onClose: () => void;
-  username?: string | null;
-  queue: QueueTorrentItem[];
-  telemetry: TelemetryResponse | null;
-  vaultUnlocked: boolean;
+  events: ActivityEvent[];
+  unreadCount: number;
+  loading: boolean;
+  error: string | null;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   lastSeenMs: number;
-  onMarkAllRead: (seenAtMs: number) => void;
+  onMarkAllRead: () => void;
 }
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-function getInitials(name?: string | null, fallback = 'MV'): string {
-  const clean = (name || '').trim();
-  if (!clean) return fallback;
-  const parts = clean.split(/[\s_.-]+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  }
-  return clean.slice(0, 2).toUpperCase();
-}
-
-function formatRelativeTime(timestampMs: number): string {
-  if (!Number.isFinite(timestampMs) || timestampMs <= 0) return 'now';
-  const diffSec = Math.max(0, Math.floor((Date.now() - timestampMs) / 1000));
-  if (diffSec < 60) return `${diffSec}s ago`;
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  const diffDays = Math.floor(diffHr / 24);
-  return `${diffDays}d ago`;
-}
-
-function parseIsoMs(raw?: string): number {
-  if (!raw) return 0;
-  const ms = Date.parse(raw);
-  return Number.isFinite(ms) ? ms : 0;
-}
-
 export default function ActivityDrawer({
   open,
   onClose,
-  username,
-  queue,
-  telemetry,
-  vaultUnlocked,
+  events,
+  unreadCount,
+  loading,
+  error,
   theme,
   onToggleTheme,
   lastSeenMs,
@@ -78,38 +41,8 @@ export default function ActivityDrawer({
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
-  const eventTsRef = useRef<Map<string, { sig: string; ts: number }>>(new Map());
 
   const [filter, setFilter] = useState<ActivityFilter>('all');
-  const [history, setHistory] = useState<GrabHistoryItem[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // Fetch grab history when drawer opens or vault lock state changes.
-  // Clear cached history immediately when the vault locks so private items cannot linger.
-  useEffect(() => {
-    if (!vaultUnlocked) {
-      setHistory([]);
-    }
-    if (!open) return;
-    const ctrl = new AbortController();
-    setLoading(true);
-    setError(null);
-    apiFetch<GrabHistoryItem[]>('/api/grab/history?limit=25', { signal: ctrl.signal })
-      .then((rows) => {
-        if (!ctrl.signal.aborted) {
-          setHistory(Array.isArray(rows) ? rows : []);
-        }
-      })
-      .catch((err) => {
-        if ((err as Error)?.name === 'AbortError' || ctrl.signal.aborted) return;
-        setError(err instanceof Error ? err.message : 'Unable to load activity log');
-      })
-      .finally(() => {
-        if (!ctrl.signal.aborted) setLoading(false);
-      });
-    return () => ctrl.abort();
-  }, [open, vaultUnlocked]);
 
   // Body scroll lock, focus save/restore, Escape & Tab focus trap.
   useEffect(() => {
@@ -158,124 +91,13 @@ export default function ActivityDrawer({
     };
   }, [open]);
 
-  const userInitials = getInitials(username, 'MV');
-  const actorLabel = (username || 'member').trim() || 'member';
-
-  const events = useMemo<ActivityEvent[]>(() => {
-    const out: ActivityEvent[] = [];
-    const now = Date.now();
-    const seenIds = new Set<string>();
-
-    const stableTs = (id: string, sig: string, fallbackTs = now): number => {
-      seenIds.add(id);
-      const prev = eventTsRef.current.get(id);
-      if (prev && prev.sig === sig) return prev.ts;
-      eventTsRef.current.set(id, { sig, ts: fallbackTs });
-      return fallbackTs;
-    };
-
-    // Active qBittorrent transfers
-    queue.forEach((item, idx) => {
-      const pct = Math.round((item.progress ?? 0) * 100);
-      const stateLabel = item.state || 'active';
-      const id = `tx-${item.hash}`;
-      const ts = stableTs(id, `${stateLabel}:${pct}`, now - idx);
-      out.push({
-        id,
-        kind: 'transfers',
-        initials: 'DL',
-        accent: item.state?.toLowerCase().includes('error') || item.state?.toLowerCase().includes('stalled'),
-        actor: 'qBittorrent',
-        action: `${pct}% · ${stateLabel}`,
-        detail: item.name,
-        meta: `${item.category || 'transfer'}${item.size_formatted ? ` · ${item.size_formatted}` : ''}`,
-        timestampMs: ts,
-      });
-    });
-
-    // Grab history entries (shared records without an actor field use a neutral label)
-    history.forEach((entry, idx) => {
-      const isPrivate =
-        entry.category?.toLowerCase().includes('adult') ||
-        entry.target?.toLowerCase() === 'whisparr';
-      if (!vaultUnlocked && isPrivate) return;
-      const ts = parseIsoMs(entry.created_at);
-      out.push({
-        id: `snatch-${entry.id ?? idx}-${entry.title}`,
-        kind: 'snatches',
-        initials: 'SN',
-        actor: 'Snatch',
-        action: `via ${entry.indexer || 'indexer'}`,
-        detail: entry.title,
-        meta: `${formatRelativeTime(ts)} · ${entry.target || entry.category || 'Queue'}`,
-        timestampMs: ts,
-      });
-    });
-
-    // Service health & vault state
-    const services = telemetry?.services ?? [];
-    services.forEach((svc) => {
-      const offline = !svc.connected;
-      const id = `svc-${svc.name}`;
-      const probeNote =
-        svc.latency_ms != null
-          ? `${svc.latency_ms} ms${svc.version ? ` · v${svc.version}` : ''}`
-          : svc.status_code
-            ? `HTTP ${svc.status_code}`
-            : '';
-      const ts = stableTs(
-        id,
-        `${svc.connected ? '1' : '0'}:${probeNote}`,
-        offline ? now : now - 60_000,
-      );
-      out.push({
-        id,
-        kind: 'system',
-        initials: offline ? '!' : 'OK',
-        accent: offline,
-        actor: svc.name,
-        action: offline ? 'service unreachable' : 'service healthy',
-        detail: probeNote || (offline ? 'Check service configuration' : 'Responding normally'),
-        meta: `${offline ? 'offline' : 'online'} · Service probe`,
-        timestampMs: ts,
-      });
-    });
-
-    if (vaultUnlocked) {
-      const id = 'sys-vault-open';
-      const ts = stableTs(id, 'open', now);
-      out.push({
-        id,
-        kind: 'system',
-        initials: userInitials,
-        accent: true,
-        actor: actorLabel,
-        action: 'vault session unlocked',
-        detail: 'Private catalog access active for this session',
-        meta: 'live · Vault',
-        timestampMs: ts,
-      });
-    }
-
-    for (const key of Array.from(eventTsRef.current.keys())) {
-      if (!seenIds.has(key)) eventTsRef.current.delete(key);
-    }
-
-    return out.sort((a, b) => b.timestampMs - a.timestampMs);
-  }, [queue, history, telemetry, vaultUnlocked, userInitials, actorLabel]);
-
   const filteredEvents = useMemo(() => {
     if (filter === 'all') return events;
     return events.filter((ev) => ev.kind === filter);
   }, [events, filter]);
 
-  const unreadCount = useMemo(
-    () => events.filter((ev) => ev.timestampMs > lastSeenMs).length,
-    [events, lastSeenMs],
-  );
-
   const handleExport = () => {
-    const payload = JSON.stringify(filteredEvents, null, 2);
+    const payload = buildActivityExportJson(filteredEvents);
     const blob = new Blob([payload], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -394,7 +216,7 @@ export default function ActivityDrawer({
           <button
             type="button"
             className="ws-drawer-mark"
-            onClick={() => onMarkAllRead(Date.now())}
+            onClick={onMarkAllRead}
             disabled={unreadCount === 0}
           >
             Mark all read

@@ -573,6 +573,21 @@
     white-space: nowrap;
   }
 
+  .ws-mobile-activity-btn {
+    position: relative;
+  }
+
+  .ws-mobile-activity-dot {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 7px;
+    height: 7px;
+    border-radius: var(--bp-radius-pill);
+    background: var(--bp-accent);
+    box-shadow: 0 0 0 1.5px var(--bp-surface);
+  }
+
   @media (width < 960px) {
     html:has(.ws-mobile-nav) {
       scroll-padding-bottom: calc(var(--bp-mobile-nav-h) + env(safe-area-inset-bottom) + 12px);
