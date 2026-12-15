@@ -104,10 +104,15 @@ export function onlineSubtitleQuery(
     if (series[2]) out.episode = Number(series[2]);
     return out;
   }
-  const year = YEAR_TOKEN.exec(text);
-  if (year) {
-    const q = clean(text.slice(0, year.index));
-    return q ? { q, year: Number(year[1]) } : null;
+  // The release year is the last year-shaped token before the first tech token. Earlier ones can belong to the
+  // title itself ("1917 2019", "Blade Runner 2049 2017"), so a lone leading number is a title, not a year.
+  const techAt = TECH_TOKEN.exec(text)?.index ?? text.length;
+  const head = text.slice(0, techAt);
+  const years = [...head.matchAll(new RegExp(YEAR_TOKEN.source, 'g'))];
+  const last = years[years.length - 1];
+  if (last && last.index !== undefined && last.index > 0) {
+    const q = clean(text.slice(0, last.index));
+    if (q) return { q, year: Number(last[1]) };
   }
   const tech = TECH_TOKEN.exec(text);
   const q = clean(tech ? text.slice(0, tech.index) : text);

@@ -69,6 +69,12 @@ describe('onlineSubtitleQuery', () => {
     expect(onlineSubtitleQuery('Dune.Part.Two.2024.2160p.UHD.BluRay.REMUX')).toEqual({ q: 'Dune Part Two', year: 2024 });
   });
 
+  it('treats a leading year-shaped number as part of the title, using the release year after it', () => {
+    expect(onlineSubtitleQuery('1917.2019.1080p.BluRay')).toEqual({ q: '1917', year: 2019 });
+    expect(onlineSubtitleQuery('Blade.Runner.2049.2017.1080p')).toEqual({ q: 'Blade Runner 2049', year: 2017 });
+    expect(onlineSubtitleQuery('1917.1080p.BluRay')).toEqual({ q: '1917' });
+  });
+
   it('returns null for empty or tag-only names', () => {
     expect(onlineSubtitleQuery('')).toBeNull();
     expect(onlineSubtitleQuery('2160p.WEB-DL')).toBeNull();

@@ -557,3 +557,15 @@ async def test_startup_seed_keeps_games_out_of_all():
     cached, _status = search_cache.get_swr(make_search_cache_key("Seeded Cat", "All", False, deep=False))
     assert cached is not None
     assert [r["guid"] for r in cached[0]] == ["seed-film"]
+
+
+@pytest.mark.asyncio
+async def test_query_qualifiers_are_enforced_on_cached_rows():
+    rows = [
+        _sample_release(guid="dune-4k", title="Dune.2021.2160p.UHD.BluRay"),
+        _sample_release(guid="dune-hd", title="Dune.2021.1080p.BluRay"),
+    ]
+    await upsert_releases(rows, query="Dune")
+    hits = await query_release_cache("Dune 2160p", vault_unlocked=False)
+    assert [h["guid"] for h in hits] == ["dune-4k"]
+    assert {h["guid"] for h in await query_release_cache("Dune", vault_unlocked=False)} == {"dune-4k", "dune-hd"}

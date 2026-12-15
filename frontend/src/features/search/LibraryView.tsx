@@ -3,7 +3,7 @@ import { apiFetch } from '@/lib/api';
 import { PlayIcon, SearchIcon } from '@/components/ui';
 import type { LibraryItem, LibraryResponse } from '@/types/api';
 
-type Tagged = { item: LibraryItem; key: string };
+type Tagged = { item: LibraryItem; key: string; playId: string };
 type Filter = 'all' | 'movies' | 'tv' | 'adult';
 type Order = 'default' | 'title' | 'year';
 
@@ -40,15 +40,17 @@ export default function LibraryView({ vaultUnlocked, onOpenPlayer, onPrefetchMan
 
   const items = useMemo(() => {
     // Ids are per-service (a movie and a show can share one), so keys are namespaced by shelf.
-    const tag = (rows: LibraryItem[], kind: string): Tagged[] => rows.map((item) => ({ item, key: `${kind}:${item.id}` }));
+    // The player gets the service-qualified id (radarr:12), which the backend resolves unambiguously.
+    const tag = (rows: LibraryItem[], service: string): Tagged[] =>
+      rows.map((item) => ({ item, key: `${service}:${item.id}`, playId: `${service}:${item.id}` }));
     let list: Tagged[] =
       filter === 'movies'
-        ? tag(movies, 'm')
+        ? tag(movies, 'radarr')
         : filter === 'tv'
-          ? tag(shows, 's')
+          ? tag(shows, 'sonarr')
           : filter === 'adult'
-            ? tag(adult, 'a')
-            : [...tag(movies, 'm'), ...tag(shows, 's'), ...tag(adult, 'a')];
+            ? tag(adult, 'whisparr')
+            : [...tag(movies, 'radarr'), ...tag(shows, 'sonarr'), ...tag(adult, 'whisparr')];
     const q = text.trim().toLowerCase();
     if (q) list = list.filter(({ item }) => item.title.toLowerCase().includes(q));
     if (order === 'title') list = [...list].sort((a, b) => a.item.title.localeCompare(b.item.title));
@@ -114,8 +116,7 @@ export default function LibraryView({ vaultUnlocked, onOpenPlayer, onPrefetchMan
       {library && items.length === 0 && <p className="bp-muted">Nothing matches.</p>}
 
       <div className="ws-media-grid ws-media-grid--poster">
-        {items.map(({ item, key }) => {
-          const id = String(item.id);
+        {items.map(({ item, key, playId: id }) => {
           const meta = [item.year, item.resolution, item.type].filter(Boolean).join(' · ');
           return (
             <article key={key} className="ws-tile-card">

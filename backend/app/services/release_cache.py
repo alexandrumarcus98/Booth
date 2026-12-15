@@ -220,6 +220,11 @@ async def query_release_cache(
     tokens = [tok for tok in _WORD_RE.findall(norm_q) if tok][:8]
     if not tokens:
         return []
+    # _normalize_title drops quality tokens and everything after them ("Dune 2160p" -> "dune"). Keep what it
+    # dropped as qualifiers and require them on each cached row, so cached rows match what the user typed.
+    qualifiers = [tok for tok in _WORD_RE.findall((query or "").lower()) if tok not in set(_WORD_RE.findall(norm_q))][
+        :8
+    ]
 
     current_utc = _as_utc_aware(now or utcnow())
     cutoff_naive = _sqlite_dt(current_utc - timedelta(days=RELEASE_CACHE_TTL_DAYS))
@@ -314,6 +319,10 @@ async def query_release_cache(
                 continue
             if not _matches_category_filter(item, cat_low):
                 continue
+            if qualifiers:
+                title_words = set(_WORD_RE.findall(str(item.get("title") or "").lower()))
+                if not all(q in title_words for q in qualifiers):
+                    continue
             # Ensure short tokens (<3 chars) also match when trigram filtered only longer tokens.
             if trigram_tokens and len(trigram_tokens) < len(tokens):
                 hay = _normalize_search_text(str(item.get("title") or ""))
