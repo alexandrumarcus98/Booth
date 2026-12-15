@@ -104,7 +104,7 @@ export default function LibraryView({ vaultUnlocked, onOpenPlayer, onPrefetchMan
       {!library && !error && <p className="bp-muted">Loading library…</p>}
       {library && items.length === 0 && <p className="bp-muted">Nothing matches.</p>}
 
-      <div className="ws-media-grid">
+      <div className="ws-media-grid ws-media-grid--poster">
         {items.map((item) => {
           const id = String(item.id);
           const meta = [item.year, item.resolution, item.type].filter(Boolean).join(' · ');

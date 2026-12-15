@@ -310,14 +310,16 @@
       }
     }
 
-    .bp-library .ws-media-grid {
+    .bp-library .ws-media-grid,
+    .bp-library .ws-media-grid--poster {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       overflow: visible;
       gap: 14px 12px;
     }
 
-    .bp-library .ws-tile-card {
+    .bp-library .ws-tile-card,
+    .bp-library .ws-media-grid--poster .ws-tile-card {
       flex: none;
     }
   }
