@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Any
 
 from backend.app.services.search_scoring import (
     _NON_ALNUM_RE,
@@ -137,12 +138,19 @@ def resolution_rank(resolution: str | None) -> int:
     return _RESOLUTION_RANK.get(resolution or "", 0)
 
 
-def sort_by_resolution_desc(rows: list[dict]) -> None:
+def _score_of(row: dict[str, Any]) -> float:
+    value = row.get("muuvies_score")
+    if value is None:
+        value = row.get("quality_score")
+    return float(value or 0)
+
+
+def sort_by_resolution_desc(rows: list[dict[str, Any]]) -> None:
     """In place: highest resolution first, then quality score."""
     rows.sort(
         key=lambda r: (
             resolution_rank(parse_release(str(r.get("title") or "")).resolution),
-            float(r.get("muuvies_score") if r.get("muuvies_score") is not None else r.get("quality_score") or 0),
+            _score_of(r),
         ),
         reverse=True,
     )

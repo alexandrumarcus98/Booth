@@ -58,7 +58,7 @@ _token: str | None = None
 _base_url: str = _BASE_URL
 _remaining: int | None = None
 _login_lock: asyncio.Lock | None = None
-_search_cache: dict[tuple, tuple[float, list[SubtitleHit]]] = {}
+_search_cache: dict[tuple[Any, ...], tuple[float, list[SubtitleHit]]] = {}
 
 
 def reset_state() -> None:
