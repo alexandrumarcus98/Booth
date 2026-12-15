@@ -12,6 +12,7 @@ interface AccountMenuProps {
   onOpenHistory: () => void;
   onOpenPasskeys: () => void;
   onOpenSettings: () => void;
+  onNavigate: (tab: 'maintenance' | 'admin') => void;
   onLogout: () => void;
 }
 
@@ -29,6 +30,7 @@ export function AccountMenu({
   onOpenHistory,
   onOpenPasskeys,
   onOpenSettings,
+  onNavigate,
   onLogout,
 }: AccountMenuProps) {
   return (
@@ -55,6 +57,14 @@ export function AccountMenu({
       <button type="button" className="ws-menu-item" onClick={onOpenPasskeys}>
         Passkeys
       </button>
+      <button type="button" className="ws-menu-item" onClick={() => onNavigate('maintenance')}>
+        Health
+      </button>
+      {isAdmin && (
+        <button type="button" className="ws-menu-item" onClick={() => onNavigate('admin')}>
+          Admin
+        </button>
+      )}
       {isAdmin && (
         <button type="button" className="ws-menu-item" onClick={onOpenSettings}>
           Settings

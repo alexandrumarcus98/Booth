@@ -4,8 +4,9 @@ import type { CategoryKey, FormatKey, LightboxImageItem, SortKey } from './types
 export const CATEGORIES: Array<{ key: CategoryKey; label: string }> = [
   { key: 'all', label: 'All' },
   { key: 'movies', label: 'Movies' },
-  { key: 'tv', label: 'TV' },
+  { key: 'tv', label: 'Series' },
   { key: 'adult', label: 'Adult' },
+  { key: 'games', label: 'Games' },
 ];
 
 export const FORMAT_OPTIONS: Array<{ key: FormatKey; label: string; adultOnly?: boolean }> = [
@@ -25,6 +26,7 @@ export const SORT_OPTIONS: Array<{ key: SortKey; label: string }> = [
   { key: 'size_desc', label: 'Largest' },
   { key: 'size_asc', label: 'Smallest' },
   { key: 'newest', label: 'Newest' },
+  { key: 'resolution_desc', label: 'Highest resolution' },
 ];
 
 export const PAGE_SIZE = 20;
@@ -60,6 +62,17 @@ export function isAdultResultRow(item: SearchResultItem): boolean {
   return typeof item.category_id === 'number' && item.category_id >= 6000 && item.category_id < 7000;
 }
 
+export function isGamesRow(item: SearchResultItem): boolean {
+  if (typeof item.category_id === 'number' && item.category_id >= 4000 && item.category_id < 5000) return true;
+  return /game/i.test(item.category || '');
+}
+
+const RESOLUTION_RANK: Record<string, number> = { '480p': 1, '720p': 2, '1080p': 3, '2160p': 4 };
+
+function resolutionRank(item: SearchResultItem): number {
+  return RESOLUTION_RANK[item.resolution ?? ''] ?? 0;
+}
+
 export function matchesClientCategory(
   item: SearchResultItem,
   category: CategoryKey,
@@ -69,6 +82,8 @@ export function matchesClientCategory(
   const adult = isAdultResultRow(item);
   if (category === 'adult') return adult;
   if (adult) return false;
+  if (category === 'games') return isGamesRow(item) || fetchedCategory === 'games';
+  if (isGamesRow(item)) return false;
   if (fetchedCategory === category) return true;
 
   const catId = typeof item.category_id === 'number' ? item.category_id : null;
@@ -100,6 +115,12 @@ export function sortSearchResults(
     out.sort((a, b) => (a.size ?? 0) - (b.size ?? 0));
   } else if (sortBy === 'newest') {
     out.sort((a, b) => (b.publish_date || '').localeCompare(a.publish_date || ''));
+  } else if (sortBy === 'resolution_desc') {
+    out.sort(
+      (a, b) =>
+        resolutionRank(b) - resolutionRank(a) ||
+        (b.muuvies_score ?? b.quality_score ?? 0) - (a.muuvies_score ?? a.quality_score ?? 0),
+    );
   } else {
     out.sort((a, b) => {
       if (rankingOrder && rankingOrder.size > 0) {

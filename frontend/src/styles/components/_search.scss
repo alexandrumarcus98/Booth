@@ -22,10 +22,11 @@
 
   .ws-page-heading {
     margin: 0;
-    font-size: 24px;
-    font-weight: 600;
-    line-height: 30px;
-    letter-spacing: -0.5px;
+    font-family: var(--f-display);
+    font-size: 28px;
+    font-weight: 700;
+    line-height: 34px;
+    letter-spacing: -0.3px;
     color: var(--bp-ink);
   }
 
@@ -37,9 +38,15 @@
     }
   }
 
-  /* Search: elevated command bar + Smart Rank popover + category tabs. */
+  /* Search: centered pill bar + Smart Rank popover + category pills (Booth home). */
   .ws-search-panel {
     position: relative;
+    max-width: 860px;
+    margin: 4px auto 8px;
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -58,9 +65,10 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    border: 1px solid var(--bp-border);
-    border-radius: var(--bp-radius);
-    background: var(--bp-canvas);
+    border: 1px solid var(--bp-border-strong);
+    border-radius: var(--bp-radius-pill);
+    padding-inline: 8px;
+    background: var(--bp-surface);
 
     &:hover {
       border-color: var(--bp-field);
@@ -287,8 +295,8 @@
     border-radius: var(--bp-radius);
 
     &:hover:not(:disabled) {
-      background: color-mix(in srgb, var(--bp-accent) 88%, var(--bp-ink));
-      border-color: color-mix(in srgb, var(--bp-accent) 88%, var(--bp-ink));
+      background: color-mix(in srgb, var(--bp-primary) 88%, var(--bp-ink));
+      border-color: color-mix(in srgb, var(--bp-primary) 88%, var(--bp-ink));
     }
   }
 
@@ -840,6 +848,33 @@
       width: 100%;
       margin-left: 0;
       justify-content: flex-end;
+    }
+  }
+
+  /* Category control: separate pills instead of a joined segmented bar. */
+  .ws-search-cats.bp-segmented {
+    border: 0;
+    gap: 8px;
+    overflow: visible;
+    border-radius: 0;
+
+    .bp-seg-btn {
+      border: 1px solid var(--bp-border-strong);
+      border-radius: var(--bp-radius-pill);
+      padding: 7px 16px;
+      font-weight: 700;
+      color: var(--bp-ink);
+
+      + .bp-seg-btn {
+        border-left: 1px solid var(--bp-border-strong);
+      }
+
+      &[aria-selected='true'],
+      &.is-active {
+        background: var(--bp-primary);
+        border-color: var(--bp-primary);
+        color: var(--bp-on-primary);
+      }
     }
   }
 }

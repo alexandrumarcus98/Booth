@@ -1,24 +1,35 @@
-/* Fiery Arctic Midnight (Dark mode Figma 1:2). */
+/* Booth dark mode: indigo-charcoal cinema surfaces. */
 @layer themes {
   html.dark {
-    --bp-canvas: #1a1d1f;
-    --bp-surface: #23272a;
-    --bp-raised: #2e3337;
-    --bp-ink: #f6f7eb;
-    --bp-muted: #b4babf;
-    --bp-accent: #c93b25;
-    --bp-accent-text: #ff8573;
-    --bp-accent-tint: #3b201d;
-    --bp-on-red: #f6f7eb;
-    --bp-ok: #6b8e6b;
-    --bp-border: #3e4449;
-    --bp-border-strong: color-mix(in srgb, var(--bp-ink) 24%, var(--bp-surface));
-    --bp-field: #3e4449;
-    --bp-line: #3e4449;
-    --bp-line-strong: color-mix(in srgb, var(--bp-ink) 56%, var(--bp-surface));
-    --bp-track: #2e3337;
-    --bp-row-hover: rgba(46, 51, 55, 0.5);
-    --bp-scrim: rgba(12, 14, 16, 0.78);
+    --bp-canvas: #121218;
+    --bp-surface: #191822;
+    --bp-raised: #242330;
+    --bp-ink: #f3effc;
+    --bp-muted: #c0bdd1;
+
+    --bp-primary: #8f96ff;
+    --bp-on-primary: #121218;
+    --bp-primary-container: #4f46e5;
+    --bp-primary-tint: #26244a;
+    --bp-secondary: #ff6b8b;
+    --bp-on-secondary: #121218;
+    --bp-tertiary: #34d3c2;
+    --bp-tertiary-tint: #12302d;
+
+    --bp-accent: #e21e49;
+    --bp-accent-text: #ff6b8b;
+    --bp-accent-tint: #3a1a24;
+    --bp-on-red: #ffffff;
+    --bp-ok: #4ade80;
+    --bp-warn: #f59e0b;
+    --bp-border: #363547;
+    --bp-border-strong: #918ea3;
+    --bp-field: #918ea3;
+    --bp-line: #363547;
+    --bp-line-strong: #918ea3;
+    --bp-track: #2c2b3a;
+    --bp-row-hover: rgba(143, 150, 255, 0.08);
+    --bp-scrim: rgba(13, 13, 18, 0.78);
     color-scheme: dark;
   }
 }

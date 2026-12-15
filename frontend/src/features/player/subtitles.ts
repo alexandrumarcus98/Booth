@@ -1,6 +1,6 @@
 /** Subtitle helpers for the theater player: offset shifting, track choice, remembered language. */
 
-import type { SubtitleTrack } from '@/types/api';
+import type { OnlineSubtitleHit, SubtitleTrack } from '@/types/api';
 
 function parseTimestampSeconds(ts: string): number {
   const clean = ts.trim().replace(',', '.');
@@ -81,4 +81,45 @@ export function subtitleOptionLabel(track: SubtitleTrack): string {
   if (track.status === 'queued') return `${track.label} (preparing)`;
   if (track.status === 'failed') return `${track.label} (unavailable)`;
   return track.label;
+}
+
+const SERIES_TOKEN = /\bS(\d{1,2})(?:E(\d{1,3}))?\b/i;
+const YEAR_TOKEN = /\b(19\d{2}|20\d{2})\b/;
+const TECH_TOKEN =
+  /\b(?:2160p|1080p|720p|480p|4k|uhd|bluray|blu-ray|remux|web-?dl|webrip|hdtv|x26[45]|h\.?26[45]|hevc|hdr10?\+?|dv|atmos|truehd|dts|aac|eac3|multi|complete)\b/i;
+
+/** Search terms for an online subtitle lookup, taken from the playing title; null when nothing usable. */
+export function onlineSubtitleQuery(
+  title: string,
+): { q: string; season?: number; episode?: number; year?: number } | null {
+  const text = (title || '').replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  const clean = (s: string) => s.replace(/[\s\-–([]+$/, '').trim();
+
+  const series = SERIES_TOKEN.exec(text);
+  if (series) {
+    const q = clean(text.slice(0, series.index));
+    if (!q) return null;
+    const out: { q: string; season?: number; episode?: number } = { q, season: Number(series[1]) };
+    if (series[2]) out.episode = Number(series[2]);
+    return out;
+  }
+  const year = YEAR_TOKEN.exec(text);
+  if (year) {
+    const q = clean(text.slice(0, year.index));
+    return q ? { q, year: Number(year[1]) } : null;
+  }
+  const tech = TECH_TOKEN.exec(text);
+  const q = clean(tech ? text.slice(0, tech.index) : text);
+  return q ? { q } : null;
+}
+
+export function onlineSubtitleLabel(hit: OnlineSubtitleHit): string {
+  const parts = [hit.language.toUpperCase(), hit.release || 'Unnamed release'];
+  if (hit.hearing_impaired) parts.push('SDH');
+  if (hit.ai_translated) parts.push('AI-translated');
+  if (hit.downloads > 0) {
+    parts.push(hit.downloads >= 1000 ? `${(hit.downloads / 1000).toFixed(1)}k downloads` : `${hit.downloads} downloads`);
+  }
+  return parts.join(' · ');
 }

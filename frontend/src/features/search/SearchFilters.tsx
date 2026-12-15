@@ -230,7 +230,7 @@ export function SearchFilters({
 
         <button
           type="submit"
-          className="bp-pill bp-pill-accent ws-search-submit"
+          className="bp-pill bp-pill-solid ws-search-submit"
           disabled={searching || !query.trim()}
         >
           {searching ? 'Searching…' : 'Search'}

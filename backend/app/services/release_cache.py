@@ -72,9 +72,19 @@ def _parse_db_timestamp(raw: Any) -> datetime | None:
         return None
 
 
-def _matches_category_filter(row: dict[str, Any], cat_low: str) -> bool:
-    if not cat_low or cat_low == "all":
+def _is_games_row(row: dict[str, Any]) -> bool:
+    cat_id = row.get("category_id")
+    if isinstance(cat_id, int) and 4000 <= cat_id < 5000:
         return True
+    return "game" in str(row.get("category") or "").lower()
+
+
+def _matches_category_filter(row: dict[str, Any], cat_low: str) -> bool:
+    if cat_low in ("games", "game", "pc games"):
+        return _is_games_row(row) and not (bool(row.get("is_adult")) or is_adult_item(row))
+    if not cat_low or cat_low == "all":
+        # Games only appear under their own tab, never in the mixed "All" view.
+        return not _is_games_row(row)
     adult = bool(row.get("is_adult")) or is_adult_item(row)
     if cat_low in ("adult", "xxx"):
         return adult

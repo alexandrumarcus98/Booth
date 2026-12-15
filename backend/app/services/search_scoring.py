@@ -94,6 +94,7 @@ _GAUSSIAN_PROFILES: dict[tuple[str, str], tuple[float, float]] = {
     ("adult", "1080p"): (2.5, 1.8),
     ("adult", "720p"): (1.5, 1.0),
     ("adult", "480p"): (0.8, 0.6),
+    ("games", "1080p"): (25.0, 20.0),
 }
 
 
@@ -122,6 +123,8 @@ def _normalize_category_bucket(category: str, item: dict[str, Any] | None = None
         return "tv"
     if cat in {"movie", "movies", "film"}:
         return "movie"
+    if cat in {"games", "game", "pc games", "pc/games", "pc"}:
+        return "games"
 
     if item:
         if item.get("is_adult"):
@@ -132,11 +135,15 @@ def _normalize_category_bucket(category: str, item: dict[str, Any] | None = None
                 return "adult"
             if 5000 <= cat_id < 6000:
                 return "tv"
+            if 4000 <= cat_id < 5000:
+                return "games"
         item_cat = str(item.get("category") or "").lower()
         if "xxx" in item_cat or "adult" in item_cat:
             return "adult"
         if "tv" in item_cat:
             return "tv"
+        if "game" in item_cat:
+            return "games"
     return "movie"
 
 
@@ -289,11 +296,16 @@ def _compute_wsm_components(
     compat = 0.60
     clean_title = title.replace("_", " ")
     bad_container = bool(_BAD_CONTAINER_RE.search(clean_title))
-    if _GOOD_CODEC_RE.search(clean_title):
+    is_game = bucket == "games"
+    if is_game:
+        # Games are downloaded, not streamed: ISO/repack and size are normal, so skip the video-playback penalties.
+        compat = 0.85
+        bad_container = False
+    if not is_game and _GOOD_CODEC_RE.search(clean_title):
         compat += 0.25
-    if not bad_container and _HDR_DV_RE.search(clean_title):
+    if not is_game and not bad_container and _HDR_DV_RE.search(clean_title):
         compat += 0.15
-    if _HEAVY_REMUX_RE.search(clean_title):
+    if not is_game and _HEAVY_REMUX_RE.search(clean_title):
         compat -= 0.30
     if bad_container:
         compat -= 0.55

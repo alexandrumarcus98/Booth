@@ -1574,6 +1574,13 @@
             "title": "Results",
             "type": "array"
           },
+          "series_groups": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesGroup"
+            },
+            "title": "Series Groups",
+            "type": "array"
+          },
           "skipped_indexers": {
             "items": {
               "type": "string"
@@ -1711,6 +1718,28 @@
             ],
             "title": "Download Url"
           },
+          "episode": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode"
+          },
+          "episode_end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode End"
+          },
           "guid": {
             "title": "Guid",
             "type": "string"
@@ -1734,6 +1763,11 @@
               }
             ],
             "title": "Info Hash"
+          },
+          "is_pack": {
+            "default": false,
+            "title": "Is Pack",
+            "type": "boolean"
           },
           "leechers": {
             "title": "Leechers",
@@ -1827,9 +1861,42 @@
             ],
             "title": "Res"
           },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season"
+          },
           "seeders": {
             "title": "Seeders",
             "type": "integer"
+          },
+          "show_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Key"
           },
           "size": {
             "title": "Size",
@@ -1844,6 +1911,13 @@
               "type": "string"
             },
             "title": "Sources",
+            "type": "array"
+          },
+          "subtitle_langs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Subtitle Langs",
             "type": "array"
           },
           "title": {
@@ -1917,6 +1991,74 @@
           "suggestions"
         ],
         "title": "SearchSuggestionsResponse",
+        "type": "object"
+      },
+      "SeriesGroup": {
+        "properties": {
+          "best_resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Resolution"
+          },
+          "seasons": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesSeasonGroup"
+            },
+            "title": "Seasons",
+            "type": "array"
+          },
+          "show_key": {
+            "title": "Show Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total_releases": {
+            "default": 0,
+            "title": "Total Releases",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "show_key",
+          "title"
+        ],
+        "title": "SeriesGroup",
+        "type": "object"
+      },
+      "SeriesSeasonGroup": {
+        "properties": {
+          "episodes": {
+            "items": {
+              "$ref": "#/components/schemas/SearchResultItem"
+            },
+            "title": "Episodes",
+            "type": "array"
+          },
+          "packs": {
+            "items": {
+              "$ref": "#/components/schemas/SearchResultItem"
+            },
+            "title": "Packs",
+            "type": "array"
+          },
+          "season": {
+            "title": "Season",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "season"
+        ],
+        "title": "SeriesSeasonGroup",
         "type": "object"
       },
       "ServiceStatus": {
@@ -2464,6 +2606,60 @@
         "title": "StreamManifestResponse",
         "type": "object"
       },
+      "SubtitleHitOut": {
+        "properties": {
+          "ai_translated": {
+            "default": false,
+            "title": "Ai Translated",
+            "type": "boolean"
+          },
+          "downloads": {
+            "default": 0,
+            "title": "Downloads",
+            "type": "integer"
+          },
+          "file_id": {
+            "title": "File Id",
+            "type": "integer"
+          },
+          "fps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps"
+          },
+          "hearing_impaired": {
+            "default": false,
+            "title": "Hearing Impaired",
+            "type": "boolean"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "release": {
+            "title": "Release",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id",
+          "language",
+          "release",
+          "url"
+        ],
+        "title": "SubtitleHitOut",
+        "type": "object"
+      },
       "SubtitleListResponse": {
         "properties": {
           "extracting": {
@@ -2483,6 +2679,26 @@
           "tracks"
         ],
         "title": "SubtitleListResponse",
+        "type": "object"
+      },
+      "SubtitleSearchResponse": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/SubtitleHitOut"
+            },
+            "title": "Hits",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "SubtitleSearchResponse",
         "type": "object"
       },
       "SubtitleTrack": {
@@ -5031,6 +5247,199 @@
         "tags": [
           "4K Theater Streaming",
           "4K Theater Streaming"
+        ]
+      }
+    },
+    "/api/subtitles/file/{file_id}.vtt": {
+      "get": {
+        "operationId": "get_subtitle_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "adult",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Adult",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Subtitle File",
+        "tags": [
+          "Subtitles"
+        ]
+      }
+    },
+    "/api/subtitles/search": {
+      "get": {
+        "operationId": "search_subtitles",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tmdb_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tmdb Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "season",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 99,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          },
+          {
+            "in": "query",
+            "name": "episode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 999,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Episode"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2100,
+                  "minimum": 1888,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "maxLength": 40,
+              "title": "Lang",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "adult",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Adult",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubtitleSearchResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Subtitles",
+        "tags": [
+          "Subtitles"
         ]
       }
     },

@@ -1,5 +1,7 @@
 @use './layout/shell';
+@use './layout/topbar';
 @use './components/search';
+@use './components/series';
 @use './components/home';
 @use './components/previews';
 @use './components/downloads';

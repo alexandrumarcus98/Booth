@@ -7,11 +7,13 @@ import type { StreamManifestResponse } from '@/types/api';
 import { useBackdropDismiss, useDialogEnter } from '@/components/ui';
 import {
   buildShiftedVtt,
+  onlineSubtitleLabel,
   pickSubtitleTrack,
   readSubtitlePref,
   subtitleOptionLabel,
   writeSubtitlePref,
 } from './subtitles';
+import { useOpenSubtitles } from './useOpenSubtitles';
 
 interface HlsTrack {
   id: number;
@@ -55,6 +57,7 @@ export default function TheaterModal({
   // 'off', 'local' (a file picked from disk) or a server track id.
   const [subtitleChoice, setSubtitleChoice] = useState<string>('off');
   const [subtitlePolling, setSubtitlePolling] = useState(0);
+  const [subtitleNotice, setSubtitleNotice] = useState<string | null>(null);
   const autoPickedRef = useRef(false);
 
   const saveProgress = useCallback(
@@ -308,7 +311,11 @@ export default function TheaterModal({
   });
   const subtitleTracks = subtitleList?.tracks ?? [];
   const selectedTrack = subtitleTracks.find((t) => t.id === subtitleChoice);
-  const selectedTrackUrl = selectedTrack?.url ?? null;
+  const online = useOpenSubtitles(manifest?.title || title, Boolean(manifest?.is_adult), Boolean(itemId && manifest));
+  const selectedOnline = subtitleChoice.startsWith('os:')
+    ? online.hits.find((h) => `os:${h.file_id}` === subtitleChoice)
+    : undefined;
+  const selectedTrackUrl = selectedTrack?.url ?? selectedOnline?.url ?? null;
   const selectedTrackPartial = Boolean(selectedTrack && selectedTrack.status !== 'ready' && selectedTrack.status !== 'failed');
 
   // Built-in tracks extract in the background: refresh the list until they're done.
@@ -344,8 +351,15 @@ export default function TheaterModal({
     if (!selectedTrackUrl) return;
     let cancelled = false;
     const load = () => {
+      setSubtitleNotice(null);
       fetch(selectedTrackUrl, { credentials: 'same-origin' })
-        .then((res) => (res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`))))
+        .then((res) => {
+          if (res.status === 429) {
+            if (!cancelled) setSubtitleNotice('Online subtitle limit reached, try again tomorrow.');
+            return Promise.reject(new Error('HTTP 429'));
+          }
+          return res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`));
+        })
         .then((text) => {
           if (!cancelled) setSubtitleRaw(text);
         })
@@ -467,6 +481,11 @@ export default function TheaterModal({
     if (value === 'off') {
       setSubtitleLabel('');
       writeSubtitlePref('off');
+      return;
+    }
+    const hit = value.startsWith('os:') ? online.hits.find((h) => `os:${h.file_id}` === value) : undefined;
+    if (hit) {
+      setSubtitleLabel(onlineSubtitleLabel(hit));
       return;
     }
     const track = subtitleTracks.find((t) => t.id === value);
@@ -623,8 +642,19 @@ export default function TheaterModal({
                   </option>
                 ))}
                 {subtitleChoice === 'local' ? <option value="local">{subtitleLabel || 'Loaded file'}</option> : null}
+                {online.enabled && online.hits.length > 0 ? (
+                  <optgroup label="Online (OpenSubtitles)">
+                    {online.hits.slice(0, 8).map((hit) => (
+                      <option key={hit.file_id} value={`os:${hit.file_id}`}>
+                        {onlineSubtitleLabel(hit)}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
               </select>
             </label>
+            {online.loading ? <span className="bp-muted">Looking for online subtitles…</span> : null}
+            {subtitleNotice ? <span className="bp-alert">{subtitleNotice}</span> : null}
 
             <label className="bp-pill bp-pill-ghost" style={{ cursor: 'pointer' }}>
               Load .vtt / .srt

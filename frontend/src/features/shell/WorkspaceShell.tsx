@@ -11,7 +11,7 @@ import type {
   WorkspaceTab,
 } from '@/types/api';
 import { DownloadsView } from '@/features/downloads';
-import { IdleLibraryView, SearchView } from '@/features/search';
+import { IdleLibraryView, LibraryView, SearchView } from '@/features/search';
 import { MaintenanceView } from '@/features/maintenance';
 import { AdminView } from '@/features/admin';
 import { TheaterModal } from '@/features/player';
@@ -27,14 +27,11 @@ import '@/styles/motion.scss';
 import '@/styles/workspace.scss';
 import ActivityDrawer from './ActivityDrawer';
 import { AccountMenu } from './AccountMenu';
-import { MobileHeader, MobileNav } from './MobileNav';
-import { Sidebar } from './Sidebar';
+import { BottomTabs, TopBar } from './TopBar';
 import {
   readActivitySeenMs,
   readInitialQuery,
-  readSidebarCollapsed,
   saveActivitySeenMs,
-  saveSidebarCollapsed,
 } from './shell';
 import { useActivityFeed } from './useActivityFeed';
 import { useTelemetryQueue } from './useTelemetryQueue';
@@ -87,11 +84,13 @@ export default function WorkspaceShell({
       const target =
         tab === 'downloads'
           ? '/downloads'
-          : tab === 'maintenance'
-            ? '/maintenance'
-            : tab === 'admin'
-              ? '/admin'
-              : '/search';
+          : tab === 'library'
+            ? '/library'
+            : tab === 'maintenance'
+              ? '/maintenance'
+              : tab === 'admin'
+                ? '/admin'
+                : '/search';
       void navigate({ to: target });
     },
     [navigate],
@@ -250,22 +249,8 @@ export default function WorkspaceShell({
 
   const activeDownloadsCount = telemetry?.active_torrents_count ?? queue.length;
   const offlineServices = (telemetry?.services || []).filter((svc) => !svc.connected);
-  const continueWatching = playbackItems.filter((p) => !p.completed).slice(0, 4);
-  const hostLabel = telemetry?.seedbox_host || (typeof window !== 'undefined' ? window.location.hostname : 'Seedbox');
-
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readSidebarCollapsed);
-  const [cwExpanded, setCwExpanded] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
-  const desktopMenuRef = useRef<HTMLDivElement>(null);
-  const mobileMenuRef = useRef<HTMLDivElement>(null);
-
-  const toggleSidebar = useCallback(() => {
-    setSidebarCollapsed((prev) => {
-      const next = !prev;
-      saveSidebarCollapsed(next);
-      return next;
-    });
-  }, []);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -273,8 +258,8 @@ export default function WorkspaceShell({
       if (e.key === 'Escape') setMenuOpen(false);
     };
     const onPointer = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (!desktopMenuRef.current?.contains(target) && !mobileMenuRef.current?.contains(target)) {
+      const target = e.target as Element;
+      if (!menuRef.current?.contains(target) && !target.closest?.('.bp-bottomtabs')) {
         setMenuOpen(false);
       }
     };
@@ -300,10 +285,9 @@ export default function WorkspaceShell({
     { dependencies: [activeTab], scope: mainRef },
   );
 
-  const renderAccountMenu = (id: string, upward = false) => (
+  const accountMenu = (
     <AccountMenu
-      id={id}
-      upward={upward}
+      id="ws-account-actions"
       menuOpen={menuOpen}
       username={auth.username}
       email={auth.email}
@@ -315,56 +299,29 @@ export default function WorkspaceShell({
       onOpenHistory={() => setHistoryModalOpen(true)}
       onOpenPasskeys={() => setPasskeysModalOpen(true)}
       onOpenSettings={() => setSettingsModalOpen(true)}
+      onNavigate={(tab) => handleSelectTab(tab)}
       onLogout={() => void handleLogout()}
     />
   );
 
   return (
     <div className="bp-shell ws-layout">
-      <Sidebar
-        collapsed={sidebarCollapsed}
+      <TopBar
         activeTab={activeTab}
-        isAdmin={isAdmin}
         vaultUnlocked={vaultUnlocked}
         vaultExpiresIn={vaultExpiresIn}
+        username={auth.username}
         activityCount={activityUnreadCount}
         activityDrawerOpen={activityDrawerOpen}
         activeDownloadsCount={activeDownloadsCount}
-        downloadSpeedFormatted={telemetry?.download_speed_formatted}
-        continueWatching={continueWatching}
-        cwExpanded={cwExpanded}
-        username={auth.username}
-        hostLabel={hostLabel}
         offlineCount={offlineServices.length}
         theme={theme}
         menuOpen={menuOpen}
-        desktopMenuRef={desktopMenuRef}
-        accountMenu={renderAccountMenu('ws-account-actions-desktop', true)}
-        onToggleSidebar={toggleSidebar}
+        menuRef={menuRef}
+        accountMenu={accountMenu}
         onSelectTab={handleSelectTab}
         onOpenActivity={() => setActivityDrawerOpen(true)}
         onOpenVault={() => setVaultModalOpen(true)}
-        onToggleCwExpanded={() => setCwExpanded((v) => !v)}
-        onPrefetchManifest={handlePrefetchManifest}
-        onOpenPlayer={handleOpenPlayer}
-        onToggleMenu={() => setMenuOpen((v) => !v)}
-        onToggleTheme={onToggleTheme}
-      />
-
-      <MobileHeader
-        vaultUnlocked={vaultUnlocked}
-        vaultExpiresIn={vaultExpiresIn}
-        username={auth.username}
-        email={auth.email}
-        activityCount={activityUnreadCount}
-        activityDrawerOpen={activityDrawerOpen}
-        theme={theme}
-        menuOpen={menuOpen}
-        mobileMenuRef={mobileMenuRef}
-        accountMenu={renderAccountMenu('ws-account-actions-mobile', false)}
-        onSelectSearch={() => handleSelectTab('search')}
-        onOpenVault={() => setVaultModalOpen(true)}
-        onOpenActivity={() => setActivityDrawerOpen(true)}
         onToggleTheme={onToggleTheme}
         onToggleMenu={() => setMenuOpen((v) => !v)}
       />
@@ -398,6 +355,14 @@ export default function WorkspaceShell({
                 onRunSearch={handleRunSearch}
               />
             </div>
+          )}
+
+          {activeTab === 'library' && (
+            <LibraryView
+              vaultUnlocked={vaultUnlocked}
+              onOpenPlayer={handleOpenPlayer}
+              onPrefetchManifest={handlePrefetchManifest}
+            />
           )}
 
           {activeTab === 'downloads' && (
@@ -453,11 +418,12 @@ export default function WorkspaceShell({
         </footer>
       </div>
 
-      <MobileNav
+      <BottomTabs
         activeTab={activeTab}
-        isAdmin={isAdmin}
         activeDownloadsCount={activeDownloadsCount}
+        menuOpen={menuOpen}
         onSelectTab={handleSelectTab}
+        onToggleMenu={() => setMenuOpen((v) => !v)}
       />
 
       {/* Modals */}

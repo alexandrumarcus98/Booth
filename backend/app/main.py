@@ -35,6 +35,9 @@ from backend.app.routers import (
     vault,
 )
 from backend.app.routers import (
+    opensubtitles as opensubtitles_router,
+)
+from backend.app.routers import (
     settings as settings_router,
 )
 from backend.app.routers import (
@@ -221,6 +224,7 @@ app.include_router(library.router)
 app.include_router(media_preview.router)
 app.include_router(public_media.router)
 app.include_router(subtitles_router.router)
+app.include_router(opensubtitles_router.router)
 app.include_router(stream.router)
 app.include_router(stream.playback_router)
 app.include_router(telemetry.router)
@@ -354,6 +358,12 @@ async def serve_reset_password():
 @app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
 @app.api_route(
     "/search",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+@app.api_route(
+    "/library",
     methods=["GET", "HEAD"],
     response_class=HTMLResponse,
     include_in_schema=False,

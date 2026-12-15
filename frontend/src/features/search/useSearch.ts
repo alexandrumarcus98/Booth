@@ -1152,6 +1152,7 @@ export function useSearch({
     activeSuggestIdx,
     setActiveSuggestIdx,
     results,
+    filteredResults: filteredSortedResults,
     rawResultCount: rawResults.length,
     pendingMoreCount,
     resultsCategory,

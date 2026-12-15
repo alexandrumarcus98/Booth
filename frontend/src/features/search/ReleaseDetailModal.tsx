@@ -131,6 +131,20 @@ export function ReleaseDetailModal({
                   {typeof detailItem.leechers === 'number' ? ` / ${detailItem.leechers}` : ''}
                 </span>
               </div>
+              {detailItem.resolution && (
+                <div className="ws-detail-stat">
+                  <span className="ws-detail-stat-label">Resolution</span>
+                  <span className="ws-detail-stat-val bp-meta">{detailItem.resolution}</span>
+                </div>
+              )}
+              {(detailItem.subtitle_langs ?? []).length > 0 && (
+                <div className="ws-detail-stat">
+                  <span className="ws-detail-stat-label">Subtitles in release</span>
+                  <span className="ws-detail-stat-val bp-meta">
+                    {(detailItem.subtitle_langs ?? []).map((l) => l.toUpperCase()).join(' · ')}
+                  </span>
+                </div>
+              )}
               <div className="ws-detail-stat">
                 <span className="ws-detail-stat-label">Rank Score</span>
                 <span className="ws-detail-stat-val">

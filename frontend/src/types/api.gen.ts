@@ -879,6 +879,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/subtitles/file/{file_id}.vtt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Subtitle File */
+        get: operations["get_subtitle_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/subtitles/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Subtitles */
+        get: operations["search_subtitles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/suggest": {
         parameters: {
             query?: never;
@@ -1769,6 +1803,8 @@ export interface components {
             query: string;
             /** Results */
             results: components["schemas"]["SearchResultItem"][];
+            /** Series Groups */
+            series_groups?: components["schemas"]["SeriesGroup"][];
             /** Skipped Indexers */
             skipped_indexers?: string[];
             /** Slow Indexers */
@@ -1824,6 +1860,10 @@ export interface components {
             category_id?: number | null;
             /** Download Url */
             download_url?: string | null;
+            /** Episode */
+            episode?: number | null;
+            /** Episode End */
+            episode_end?: number | null;
             /** Guid */
             guid: string;
             /**
@@ -1835,6 +1875,11 @@ export interface components {
             indexer: string;
             /** Info Hash */
             info_hash?: string | null;
+            /**
+             * Is Pack
+             * @default false
+             */
+            is_pack: boolean;
             /** Leechers */
             leechers: number;
             /** Library Item Id */
@@ -1853,14 +1898,22 @@ export interface components {
             quality_score?: number | null;
             /** Res */
             res?: string | null;
+            /** Resolution */
+            resolution?: string | null;
+            /** Season */
+            season?: number | null;
             /** Seeders */
             seeders: number;
+            /** Show Key */
+            show_key?: string | null;
             /** Size */
             size: number;
             /** Size Formatted */
             size_formatted: string;
             /** Sources */
             sources?: string[];
+            /** Subtitle Langs */
+            subtitle_langs?: string[];
             /** Title */
             title: string;
         };
@@ -1887,6 +1940,31 @@ export interface components {
             query: string;
             /** Suggestions */
             suggestions: components["schemas"]["SearchSuggestionItem"][];
+        };
+        /** SeriesGroup */
+        SeriesGroup: {
+            /** Best Resolution */
+            best_resolution?: string | null;
+            /** Seasons */
+            seasons?: components["schemas"]["SeriesSeasonGroup"][];
+            /** Show Key */
+            show_key: string;
+            /** Title */
+            title: string;
+            /**
+             * Total Releases
+             * @default 0
+             */
+            total_releases: number;
+        };
+        /** SeriesSeasonGroup */
+        SeriesSeasonGroup: {
+            /** Episodes */
+            episodes?: components["schemas"]["SearchResultItem"][];
+            /** Packs */
+            packs?: components["schemas"]["SearchResultItem"][];
+            /** Season */
+            season: number;
         };
         /** ServiceStatus */
         ServiceStatus: {
@@ -2064,6 +2142,34 @@ export interface components {
             /** Vlc Url */
             vlc_url?: string | null;
         };
+        /** SubtitleHitOut */
+        SubtitleHitOut: {
+            /**
+             * Ai Translated
+             * @default false
+             */
+            ai_translated: boolean;
+            /**
+             * Downloads
+             * @default 0
+             */
+            downloads: number;
+            /** File Id */
+            file_id: number;
+            /** Fps */
+            fps?: number | null;
+            /**
+             * Hearing Impaired
+             * @default false
+             */
+            hearing_impaired: boolean;
+            /** Language */
+            language: string;
+            /** Release */
+            release: string;
+            /** Url */
+            url: string;
+        };
         /** SubtitleListResponse */
         SubtitleListResponse: {
             /**
@@ -2073,6 +2179,13 @@ export interface components {
             extracting: boolean;
             /** Tracks */
             tracks: components["schemas"]["SubtitleTrack"][];
+        };
+        /** SubtitleSearchResponse */
+        SubtitleSearchResponse: {
+            /** Enabled */
+            enabled: boolean;
+            /** Hits */
+            hits?: components["schemas"]["SubtitleHitOut"][];
         };
         /** SubtitleTrack */
         SubtitleTrack: {
@@ -3694,6 +3807,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StreamManifestResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_subtitle_file: {
+        parameters: {
+            query?: {
+                adult?: boolean;
+            };
+            header?: never;
+            path: {
+                file_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_subtitles: {
+        parameters: {
+            query?: {
+                tmdb_id?: number | null;
+                q?: string | null;
+                season?: number | null;
+                episode?: number | null;
+                year?: number | null;
+                lang?: string;
+                adult?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubtitleSearchResponse"];
                 };
             };
             /** @description Validation Error */

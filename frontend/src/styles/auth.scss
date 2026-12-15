@@ -101,10 +101,11 @@
 
   .auth-title {
     margin: 0;
-    font-size: 24px;
-    font-weight: 600;
+    font-family: var(--f-display);
+    font-size: 26px;
+    font-weight: 700;
     line-height: 32px;
-    letter-spacing: -0.5px;
+    letter-spacing: -0.3px;
     color: var(--bp-ink);
   }
 
@@ -172,7 +173,7 @@
     padding: 2px 0;
     border-radius: 4px;
     background: transparent;
-    color: var(--bp-accent-text);
+    color: var(--bp-primary);
     font: 500 13px/1.4 var(--f-ui);
     cursor: pointer;
     text-decoration: none;
@@ -278,8 +279,8 @@
 
   .auth-btn-full {
     width: 100%;
-    min-height: 40px;
-    border-radius: var(--bp-radius);
+    min-height: 44px;
+    border-radius: var(--bp-radius-pill);
     font-size: 14px;
 
     @include m.coarse-touch {
@@ -288,7 +289,26 @@
   }
 
   .auth-btn-primary:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--bp-accent) 88%, var(--bp-ink));
-    border-color: color-mix(in srgb, var(--bp-accent) 88%, var(--bp-ink));
+    background: color-mix(in srgb, var(--bp-primary) 88%, var(--bp-ink));
+    border-color: color-mix(in srgb, var(--bp-primary) 88%, var(--bp-ink));
+  }
+
+  .auth-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--bp-primary);
+    font-family: var(--f-display);
+    font-weight: 700;
+
+    .bp-topbar-logo {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      border-radius: var(--bp-radius);
+      background: var(--bp-primary);
+      color: var(--bp-on-primary);
+    }
   }
 }

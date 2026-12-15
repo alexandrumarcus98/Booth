@@ -1,0 +1,324 @@
+@use 'tokens/mixins' as m;
+
+/* Booth header (desktop) and floating tab bar (phones). Replaces the old sidebar shell. */
+@layer layout {
+  .ws-layout {
+    flex-direction: column;
+  }
+
+  .bp-topbar {
+    position: sticky;
+    top: 0;
+    z-index: var(--bp-z-header);
+    background: var(--bp-surface);
+    border-bottom: 1px solid var(--bp-border);
+  }
+
+  .bp-topbar-inner {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0 32px;
+    height: 64px;
+    display: flex;
+    align-items: center;
+    gap: 28px;
+  }
+
+  .bp-topbar-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--bp-primary);
+    text-decoration: none;
+    font: 700 22px/1 var(--f-display);
+  }
+
+  .bp-topbar-logo {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--bp-radius);
+    background: var(--bp-primary);
+    color: var(--bp-on-primary);
+
+    svg {
+      width: 18px;
+      height: 18px;
+    }
+  }
+
+  .bp-topbar-tabs {
+    display: flex;
+    align-self: stretch;
+    gap: 22px;
+  }
+
+  .bp-topbar-tab {
+    appearance: none;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 2px;
+    color: var(--bp-muted);
+    font: 700 14px/1 var(--f-ui);
+    cursor: pointer;
+
+    &:hover {
+      color: var(--bp-ink);
+    }
+
+    &[aria-current='page'] {
+      color: var(--bp-primary);
+      border-bottom-color: var(--bp-primary);
+    }
+  }
+
+  .bp-topbar-count {
+    min-width: 18px;
+    padding: 1px 6px;
+    border-radius: var(--bp-radius-pill);
+    background: var(--bp-secondary);
+    color: #fff;
+    font: 500 11px/16px var(--f-mono);
+    text-align: center;
+  }
+
+  .bp-topbar-actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .bp-topbar-bell {
+    position: relative;
+  }
+
+  .bp-topbar-dot {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 7px;
+    height: 7px;
+    border-radius: var(--bp-radius-pill);
+    background: var(--bp-secondary);
+  }
+
+  .bp-vault-pill,
+  .bp-topbar-account {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 14px;
+    border: 1px solid var(--bp-border-strong);
+    border-radius: var(--bp-radius-pill);
+    background: var(--bp-surface);
+    color: var(--bp-ink);
+    font: 500 13px/1 var(--f-ui);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--bp-raised);
+    }
+  }
+
+  .bp-vault-pill.is-open {
+    color: var(--bp-tertiary);
+    border-color: var(--bp-tertiary);
+    background: var(--bp-tertiary-tint);
+  }
+
+  .bp-topbar-health {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--bp-radius-pill);
+    background: var(--bp-tertiary);
+
+    &.is-warn {
+      background: var(--bp-secondary);
+    }
+  }
+
+  .ws-menu {
+    position: relative;
+  }
+
+  /* Phones: slim header (brand and actions), tab bar floats at the bottom. */
+  .bp-bottomtabs {
+    display: none;
+  }
+
+  @media (width < 960px) {
+    .bp-topbar-inner {
+      padding: 0 16px;
+      height: 56px;
+      gap: 12px;
+    }
+
+    .bp-topbar-tabs,
+    .bp-topbar-username,
+    .bp-topbar-account,
+    .bp-vault-label {
+      display: none;
+    }
+
+    .bp-vault-pill {
+      width: 36px;
+      padding: 0;
+      justify-content: center;
+    }
+
+    .bp-bottomtabs {
+      display: flex;
+      justify-content: space-around;
+      position: fixed;
+      left: 16px;
+      right: 16px;
+      bottom: calc(12px + env(safe-area-inset-bottom));
+      z-index: var(--bp-z-header);
+      padding: 8px;
+      border: 1px solid var(--bp-border-strong);
+      border-radius: var(--bp-radius-pill);
+      background: var(--bp-surface);
+      box-shadow: 0 12px 28px -12px var(--bp-scrim);
+    }
+
+    .bp-bottomtab {
+      appearance: none;
+      position: relative;
+      border: 0;
+      background: none;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      padding: 4px 0;
+      color: var(--bp-muted);
+      font: 700 11px/14px var(--f-ui);
+      cursor: pointer;
+
+      svg {
+        width: 20px;
+        height: 20px;
+      }
+
+      &[aria-current='page'] {
+        color: var(--bp-primary);
+      }
+
+      .bp-topbar-count {
+        position: absolute;
+        top: -2px;
+        right: 18%;
+      }
+    }
+
+    /* Account menu opens above the floating bar on phones. */
+    .ws-menu .ws-actions {
+      position: fixed;
+      right: 16px;
+      left: auto;
+      top: auto;
+      bottom: calc(84px + env(safe-area-inset-bottom));
+    }
+  }
+
+  /* Library page + search field used in the Booth header and library tools. */
+  .bp-library-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+
+  .bp-library-tools {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .bp-field-search {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 14px;
+    border: 1px solid var(--bp-border-strong);
+    border-radius: var(--bp-radius-pill);
+    background: var(--bp-surface);
+    color: var(--bp-muted);
+
+    input {
+      border: 0;
+      outline: 0;
+      background: none;
+      color: var(--bp-ink);
+      font: 400 14px/1 var(--f-ui);
+      width: 180px;
+    }
+  }
+
+  .bp-select {
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--bp-border-strong);
+    border-radius: var(--bp-radius-pill);
+    background: var(--bp-surface);
+    color: var(--bp-ink);
+    font: 500 12px/1 var(--f-mono);
+  }
+
+  .bp-pillrow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 20px;
+  }
+
+  @include m.reduced-motion {
+    .bp-topbar-tab {
+      transition: none;
+    }
+  }
+
+  /* Library is a wrapping grid on phones (home shelves scroll sideways instead). */
+  .bp-library-tools {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  @media (width < 960px) {
+    .bp-library-tools {
+      width: 100%;
+
+      .bp-field-search {
+        flex: 1 1 160px;
+        min-width: 0;
+
+        input {
+          width: 100%;
+        }
+      }
+    }
+
+    .bp-library .ws-media-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      overflow: visible;
+      gap: 14px 12px;
+    }
+
+    .bp-library .ws-tile-card {
+      flex: none;
+    }
+  }
+}

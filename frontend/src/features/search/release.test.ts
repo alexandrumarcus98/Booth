@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CATEGORIES,
   canExpandFormat,
   collectNewPendingResults,
   formatCachedSeenAge,
@@ -65,6 +66,8 @@ function makeSearchItem(overrides: { guid: string; title: string; category: stri
     already_grabbed: false,
     can_grab: true,
     in_library: false,
+    is_pack: false,
+    subtitle_langs: [] as string[],
     indexer: 'NZBgeek',
     leechers: 0,
     seeders: 1,
@@ -336,5 +339,31 @@ describe('matchesClientCategory, sortSearchResults, mergeSearchResults, and canE
     expect(pinnedAfterRefresh.map((r) => r.title)).toEqual(['Dune 2160p', 'Dune 1080p']);
     const unlockedResort = sortWithDisplayLock(nextRendered, 'seeders', null, null);
     expect(unlockedResort.map((r) => r.title)).toEqual(['Dune 1080p', 'Dune 2160p']);
+  });
+});
+
+describe('categories, games and resolution sort', () => {
+  it('lists Series and Games tabs, with Adult still available for the vault gate', () => {
+    const labels = CATEGORIES.map((c) => c.label);
+    expect(labels).toEqual(['All', 'Movies', 'Series', 'Adult', 'Games']);
+  });
+
+  it('matches games rows by Newznab category 4xxx or name, and keeps them out of movies and series', () => {
+    const game = makeSearchItem({ guid: 'g', title: 'Starfall Protocol', category: 'PC/Games', category_id: 4050 });
+    const movie = makeSearchItem({ guid: 'm', title: 'Dune 2021', category: 'Movies', category_id: 2040 });
+    expect(matchesClientCategory(game as never, 'games', 'games')).toBe(true);
+    expect(matchesClientCategory(movie as never, 'games', 'all')).toBe(false);
+    expect(matchesClientCategory(game as never, 'movies', 'all')).toBe(false);
+    expect(matchesClientCategory(game as never, 'tv', 'all')).toBe(false);
+  });
+
+  it('sorts by highest resolution first, then score, with unknown last', () => {
+    const rows = [
+      makeSearchItem({ guid: 'a', title: 'A', category: 'Movies', resolution: '1080p', muuvies_score: 0.9 }),
+      makeSearchItem({ guid: 'b', title: 'B', category: 'Movies', resolution: null, muuvies_score: 1 }),
+      makeSearchItem({ guid: 'c', title: 'C', category: 'Movies', resolution: '2160p', muuvies_score: 0.1 }),
+    ];
+    const sorted = sortSearchResults(rows as never, 'resolution_desc');
+    expect(sorted.map((r) => r.guid)).toEqual(['c', 'a', 'b']);
   });
 });

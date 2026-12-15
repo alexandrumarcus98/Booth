@@ -1,7 +1,7 @@
 import type { components } from './api.gen';
 
 export type ThemeMode = 'dark' | 'light';
-export type WorkspaceTab = 'search' | 'downloads' | 'maintenance' | 'admin' | 'settings';
+export type WorkspaceTab = 'search' | 'library' | 'downloads' | 'maintenance' | 'admin' | 'settings';
 
 export type AdminUserItem = components['schemas']['AdminUserItem'];
 export type AdminUsersResponse = components['schemas']['AdminUsersResponse'];
@@ -11,6 +11,7 @@ export type AdminAuditResponse = components['schemas']['AdminAuditResponse'];
 
 export type AuthConfigResponse = components['schemas']['AuthConfigResponse'];
 export type SubtitleTrack = components['schemas']['SubtitleTrack'];
+export type OnlineSubtitleHit = components['schemas']['SubtitleHitOut'];
 export type SubtitleListResponse = components['schemas']['SubtitleListResponse'];
 export type PasskeyItem = components['schemas']['PasskeyInfo'];
 

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { SubtitleTrack } from '@/types/api';
-import { buildShiftedVtt, pickSubtitleTrack, subtitleOptionLabel } from './subtitles';
+import {
+  buildShiftedVtt,
+  onlineSubtitleLabel,
+  onlineSubtitleQuery,
+  pickSubtitleTrack,
+  subtitleOptionLabel,
+} from './subtitles';
 
 function track(partial: Partial<SubtitleTrack>): SubtitleTrack {
   return {
@@ -51,5 +57,37 @@ describe('subtitleOptionLabel', () => {
   it('shows extraction progress', () => {
     expect(subtitleOptionLabel(track({ status: 'extracting', progress: 41.9 }))).toBe('English · built-in (42% ready)');
     expect(subtitleOptionLabel(track({}))).toBe('English · built-in');
+  });
+});
+
+describe('onlineSubtitleQuery', () => {
+  it('turns a series release name into show, season and episode', () => {
+    expect(onlineSubtitleQuery('Severance.S02E03.1080p.WEB-DL')).toEqual({ q: 'Severance', season: 2, episode: 3 });
+  });
+
+  it('keeps year for movies and drops quality tags', () => {
+    expect(onlineSubtitleQuery('Dune.Part.Two.2024.2160p.UHD.BluRay.REMUX')).toEqual({ q: 'Dune Part Two', year: 2024 });
+  });
+
+  it('returns null for empty or tag-only names', () => {
+    expect(onlineSubtitleQuery('')).toBeNull();
+    expect(onlineSubtitleQuery('2160p.WEB-DL')).toBeNull();
+  });
+});
+
+describe('onlineSubtitleLabel', () => {
+  it('labels language, flags and popularity', () => {
+    expect(
+      onlineSubtitleLabel({
+        file_id: 1,
+        language: 'en',
+        release: 'Rel',
+        downloads: 1200,
+        hearing_impaired: true,
+        ai_translated: true,
+        fps: null,
+        url: '/api/subtitles/file/1.vtt',
+      }),
+    ).toBe('EN · Rel · SDH · AI-translated · 1.2k downloads');
   });
 });

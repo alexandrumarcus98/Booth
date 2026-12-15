@@ -55,7 +55,10 @@
     white-space: nowrap;
     text-decoration: none;
     cursor: pointer;
-    transition: background-color 0.12s ease-out, color 0.12s ease-out, border-color 0.12s ease-out;
+    transition:
+      background-color 0.12s ease-out,
+      color 0.12s ease-out,
+      border-color 0.12s ease-out;
 
     &:disabled {
       opacity: 0.5;
@@ -79,12 +82,12 @@
   }
 
   .bp-pill-solid {
-    background: var(--bp-ink);
-    color: var(--bp-canvas);
-    border: 1px solid var(--bp-ink);
+    background: var(--bp-primary);
+    color: var(--bp-on-primary);
+    border: 1px solid var(--bp-primary);
 
     &:hover:not(:disabled) {
-      background: color-mix(in srgb, var(--bp-ink) 86%, var(--bp-canvas));
+      background: color-mix(in srgb, var(--bp-primary) 88%, var(--bp-ink));
     }
   }
 
@@ -253,16 +256,26 @@
 
   .bp-page-title {
     margin: 0;
-    font-size: 22px;
-    font-weight: 600;
-    line-height: 1.25;
+    font-family: var(--f-display);
+    font-size: 28px;
+    font-weight: 700;
+    line-height: 1.2;
     letter-spacing: -0.01em;
   }
 
   .bp-section-title {
     margin: 0;
-    font-size: 15px;
-    font-weight: 600;
+    font-family: var(--f-display);
+    font-size: 16px;
+    font-weight: 500;
+  }
+
+  /* Technical metadata: resolution, size, seeders, progress. */
+  .bp-meta {
+    font-family: var(--f-mono);
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
   }
 
   .bp-panel-note {
