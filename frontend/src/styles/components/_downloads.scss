@@ -29,15 +29,15 @@
 
   .ws-kpi-label {
     margin: 0;
-    font: 500 11px/16px var(--f-mono);
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    font: 500 12px/16px var(--f-ui);
+    letter-spacing: 0;
+    text-transform: none;
     color: var(--bp-muted);
   }
 
   .ws-kpi-val {
     margin: 0;
-    font: 600 20px/26px var(--f-mono);
+    font: 600 20px/26px var(--f-ui);
     letter-spacing: -0.02em;
     color: var(--bp-ink);
     font-variant-numeric: tabular-nums;
@@ -45,7 +45,7 @@
 
   .ws-kpi-sub {
     margin: 0;
-    font: 400 12px/16px var(--f-mono);
+    font: 400 12px/16px var(--f-ui);
     color: var(--bp-muted);
     overflow-wrap: anywhere;
   }
@@ -69,7 +69,7 @@
     border-radius: var(--bp-radius);
     background: var(--bp-surface);
     border: 1px solid var(--bp-line);
-    font: 500 12px/16px var(--f-mono);
+    font: 500 12px/16px var(--f-ui);
     color: var(--bp-muted);
   }
 
@@ -109,7 +109,7 @@
     border-radius: var(--bp-radius-pill);
     background: var(--bp-raised);
     border: 1px solid var(--bp-line);
-    font: 500 12px/16px var(--f-mono);
+    font: 500 12px/16px var(--f-ui);
     color: var(--bp-muted);
     font-variant-numeric: tabular-nums;
 
@@ -146,8 +146,26 @@
     flex-direction: column;
   }
 
+  /* Table layout: title | status | progress | size | eta | actions. */
+  .ws-dl-row,
+  .ws-dl-headrow {
+    --dl-cols: minmax(0, 1fr) 110px 150px 84px 130px 150px;
+  }
+
+  .ws-dl-headrow {
+    display: grid;
+    grid-template-columns: var(--dl-cols);
+    gap: 16px;
+    padding: 10px 4px;
+    border-bottom: 1px solid var(--bp-line);
+    font: 500 12px/16px var(--f-ui);
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--bp-muted);
+  }
+
   .ws-dl-row {
-    padding: 14px 2px;
+    padding: 14px 4px;
     border-bottom: 1px solid var(--bp-line);
     display: flex;
     flex-direction: column;
@@ -159,61 +177,100 @@
   }
 
   .ws-dl-row-top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px 16px;
+    display: grid;
+    grid-template-columns: var(--dl-cols);
+    align-items: center;
+    gap: 16px;
   }
 
   .ws-dl-row-main {
-    flex: 1 1 320px;
     min-width: 0;
-  }
-
-  .ws-dl-row-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-bottom: 6px;
   }
 
   .ws-dl-row-title {
     margin: 0;
-    font-size: 14.5px;
-    font-weight: 500;
-    line-height: 1.35;
+    font: 600 14px/1.35 var(--f-ui);
     color: var(--bp-ink);
     overflow-wrap: anywhere;
   }
 
   .ws-dl-row-sub {
-    margin: 4px 0 0;
-    font: 400 12.5px/18px var(--f-mono);
+    margin: 3px 0 0;
+    font: 400 12px/16px var(--f-ui);
     color: var(--bp-muted);
-    font-variant-numeric: tabular-nums;
+  }
+
+  .ws-dl-cell {
+    min-width: 0;
+    color: var(--bp-ink);
+  }
+
+  .ws-dl-state {
+    display: inline-flex;
+    padding: 2px 10px;
+    border-radius: var(--bp-radius-pill);
+    background: var(--bp-raised);
+    color: var(--bp-muted);
+    font: 500 11.5px/16px var(--f-ui);
+
+    &.is-active {
+      background: var(--bp-primary);
+      color: var(--bp-on-primary);
+    }
+
+    &.is-done {
+      background: var(--bp-tertiary);
+      color: #fff;
+    }
+  }
+
+  .ws-dl-prog {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    .ws-dl-progress {
+      flex: 1;
+    }
   }
 
   .ws-dl-row-right {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: 8px;
   }
 
-  @container ws-main (width < 560px) {
-    .ws-dl-row-main {
-      flex: 1 1 100%;
+  /* Narrow containers: stack back into a card-like row. */
+  @container ws-main (width < 900px) {
+    .ws-dl-headrow {
+      display: none;
+    }
+
+    .ws-dl-row-top {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 12px;
+    }
+
+    .ws-dl-row-main,
+    .ws-dl-prog {
+      grid-column: 1 / -1;
+    }
+
+    .ws-dl-cell::before {
+      content: attr(data-label) ' ';
+      color: var(--bp-muted);
+      font: 400 11px/16px var(--f-ui);
     }
 
     .ws-dl-row-right {
-      width: 100%;
+      grid-column: 1 / -1;
       justify-content: flex-start;
     }
   }
 
   .ws-dl-progress {
-    height: 4px;
+    height: 6px;
     border-radius: var(--bp-radius-pill);
     background: var(--bp-track);
     overflow: hidden;
@@ -235,7 +292,7 @@
     gap: 10px;
     padding: 12px 0 6px;
     border-top: 1px solid var(--bp-line);
-    font: 400 13px/18px var(--f-mono);
+    font: 400 13px/18px var(--f-ui);
     font-variant-numeric: tabular-nums;
   }
 
@@ -322,7 +379,7 @@
   }
 
   .ws-dl-scrub-time {
-    font: 600 11px/1.2 var(--f-mono);
+    font: 600 11px/1.2 var(--f-ui);
     font-variant-numeric: tabular-nums;
   }
 
