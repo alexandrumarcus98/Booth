@@ -4,7 +4,7 @@ import { skipToken } from '@reduxjs/toolkit/query/react';
 import { muuviesApi, useGetSubtitleTracksQuery, useSavePlaybackProgressMutation } from '@/app/api';
 import { useAppDispatch } from '@/app/hooks';
 import type { StreamManifestResponse } from '@/types/api';
-import { useBackdropDismiss, useDialogEnter } from '@/components/ui';
+import { BackIcon, useBackdropDismiss, useDialogEnter } from '@/components/ui';
 import {
   buildShiftedVtt,
   onlineSubtitleLabel,
@@ -506,28 +506,28 @@ export default function TheaterModal({
   return (
     <div
       ref={backdropRef}
-      className="bp-modal-backdrop"
+      className="bp-theater-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label={`Theater Player: ${manifest?.title || title}`}
       onPointerDown={backdropDismiss.onPointerDown}
       onClick={backdropDismiss.onClick}
     >
-      <div ref={containerRef} className="bp-modal bp-modal-wide">
-        <div className="bp-row">
-          <div>
-            <p className="bp-kicker">4K theater</p>
-            <h2 style={{ margin: '0.2rem 0 0', fontSize: '1.35rem' }}>{manifest?.title || title}</h2>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.45rem' }}>
-              {manifest?.resolution ? <span className="bp-tag">{manifest.resolution}</span> : null}
-              {manifest?.hdr_format ? <span className="bp-tag">{manifest.hdr_format}</span> : null}
-              {usingDirectFallback ? <span className="bp-tag">Direct fallback</span> : null}
-            </div>
-          </div>
+      <div ref={containerRef} className="bp-theater">
+        <header className="bp-theater-bar">
           <button type="button" className="bp-pill bp-pill-ghost" onClick={handleClose}>
-            Close (Esc)
+            <BackIcon />
+            <span>Back</span>
           </button>
-        </div>
+          <div className="bp-theater-title">
+            <h2>{manifest?.title || title}</h2>
+            <p>
+              {[manifest?.resolution, manifest?.hdr_format, usingDirectFallback ? 'Direct fallback' : null]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          </div>
+        </header>
 
         {manifest?.dv_profile_notice ? (
           <div className="bp-alert" style={{ marginTop: '0.9rem' }}>
@@ -585,12 +585,11 @@ export default function TheaterModal({
           </p>
         ) : null}
 
-        <div style={{ marginTop: '1rem', borderRadius: 16, overflow: 'hidden', background: '#000' }}>
+        <div className="bp-theater-stage">
           <video
             ref={videoRef}
             controls
             playsInline
-            style={{ width: '100%', maxHeight: '62vh', display: 'block' }}
             onTimeUpdate={() => void saveProgress(false)}
             onPause={() => void saveProgress(true)}
             onEnded={() => void saveProgress(true)}
@@ -601,7 +600,7 @@ export default function TheaterModal({
           </video>
         </div>
 
-        <div className="bp-row" style={{ marginTop: '1rem' }}>
+        <div className="bp-row bp-theater-controls">
           <div className="bp-nav-actions">
             {audioTracks.length > 1 ? (
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: 13 }}>
@@ -706,7 +705,7 @@ export default function TheaterModal({
           </div>
         </div>
 
-        <p className="bp-muted" style={{ margin: '0.75rem 0 0', fontVariantNumeric: 'tabular-nums', fontSize: 13 }}>
+        <p className="bp-muted bp-theater-keys">
           Shortcuts: Space Play/Pause · ←/→ ±10s · J/L ±30s · M Mute · F Fullscreen · Esc Close
         </p>
       </div>

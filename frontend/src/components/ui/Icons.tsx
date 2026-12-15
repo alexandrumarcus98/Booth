@@ -4,6 +4,7 @@ import {
   Bell,
   Check,
   ChevronDown,
+  ChevronLeft,
   CirclePlay,
   Clapperboard,
   Copy,
@@ -88,3 +89,4 @@ export const GridIcon = wrap(LayoutGrid);
 export const FilmIcon = wrap(Film);
 export const TvIcon = wrap(Tv);
 export const GamepadIcon = wrap(Gamepad2);
+export const BackIcon = wrap(ChevronLeft);
