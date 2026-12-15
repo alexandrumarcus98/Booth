@@ -311,7 +311,12 @@ export default function TheaterModal({
   });
   const subtitleTracks = subtitleList?.tracks ?? [];
   const selectedTrack = subtitleTracks.find((t) => t.id === subtitleChoice);
-  const online = useOpenSubtitles(manifest?.title || title, Boolean(manifest?.is_adult), Boolean(itemId && manifest));
+  const online = useOpenSubtitles(
+    itemId,
+    manifest?.title || title,
+    Boolean(manifest?.is_adult),
+    Boolean(itemId && manifest),
+  );
   const selectedOnline = subtitleChoice.startsWith('os:')
     ? online.hits.find((h) => `os:${h.file_id}` === subtitleChoice)
     : undefined;

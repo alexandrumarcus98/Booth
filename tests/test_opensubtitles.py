@@ -1,4 +1,5 @@
 import logging
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -77,6 +78,9 @@ async def test_unconfigured_raises_without_http(monkeypatch):
     assert not respx.calls
 
 
+SAFE = patch("backend.app.services.opensubtitles.validate_download_url", return_value=(True, ""))
+
+
 @pytest.mark.asyncio
 @respx.mock
 async def test_download_logs_in_converts_srt_and_tracks_quota():
@@ -89,7 +93,8 @@ async def test_download_logs_in_converts_srt_and_tracks_quota():
     respx.get("https://dl.example/sub.srt").mock(
         return_value=httpx.Response(200, content=b"1\n00:00:01,000 --> 00:00:02,000\nHello\n")
     )
-    vtt = await osub.download_vtt(777)
+    with SAFE:
+        vtt = await osub.download_vtt(777)
     assert vtt.startswith("WEBVTT")
     assert "00:00:01.000 --> 00:00:02.000" in vtt
     with pytest.raises(osub.OpenSubtitlesQuota):
@@ -116,3 +121,81 @@ async def test_download_406_means_quota():
     respx.post(f"{BASE}/download").mock(return_value=httpx.Response(406, json={"message": "limit"}))
     with pytest.raises(osub.OpenSubtitlesQuota):
         await osub.download_vtt(1)
+
+
+def _login_ok(**extra):
+    return httpx.Response(200, json={"token": "tok", "user": {"allowed_downloads": 5}, **extra})
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize(
+    "host", ["169.254.169.254", "evil.example.com", "localhost", "api.opensubtitles.com.evil.io", "a/b"]
+)
+async def test_login_base_url_must_be_opensubtitles_host(host):
+    respx.post(f"{BASE}/login").mock(return_value=_login_ok(base_url=host))
+    downloads = respx.post(f"{BASE}/download").mock(return_value=httpx.Response(406))
+    with pytest.raises(osub.OpenSubtitlesQuota):
+        await osub.download_vtt(1)
+    assert downloads.called  # went to the default host, never to the login-supplied one
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_login_base_url_on_opensubtitles_is_used():
+    respx.post(f"{BASE}/login").mock(return_value=_login_ok(base_url="vip-api.opensubtitles.com"))
+    vip = respx.post("https://vip-api.opensubtitles.com/api/v1/download").mock(return_value=httpx.Response(406))
+    with pytest.raises(osub.OpenSubtitlesQuota):
+        await osub.download_vtt(1)
+    assert vip.called
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize(
+    "link",
+    [
+        "http://dl.example/sub.srt",
+        "https://127.0.0.1/sub.srt",
+        "https://10.0.0.5/sub.srt",
+        "https://dl.example:8443/sub.srt",
+    ],
+)
+async def test_download_link_must_be_a_public_https_url(link):
+    respx.post(f"{BASE}/login").mock(return_value=_login_ok())
+    respx.post(f"{BASE}/download").mock(return_value=httpx.Response(200, json={"link": link, "remaining": 4}))
+    with pytest.raises(osub.OpenSubtitlesError):
+        await osub.download_vtt(1)
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_download_redirect_to_private_host_is_refused():
+    respx.post(f"{BASE}/login").mock(return_value=_login_ok())
+    respx.post(f"{BASE}/download").mock(
+        return_value=httpx.Response(200, json={"link": "https://dl.example/sub.srt", "remaining": 4})
+    )
+    respx.get("https://dl.example/sub.srt").mock(
+        return_value=httpx.Response(302, headers={"location": "https://127.0.0.1/secret"})
+    )
+    internal = respx.get("https://127.0.0.1/secret").mock(return_value=httpx.Response(200, content=b"x"))
+    with pytest.raises(osub.OpenSubtitlesError):
+        await osub.download_vtt(1)
+    assert not internal.called
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_download_quota_expires_after_backoff(monkeypatch):
+    respx.post(f"{BASE}/login").mock(return_value=_login_ok())
+    dl = respx.post(f"{BASE}/download").mock(return_value=httpx.Response(406, json={"message": "limit"}))
+    with pytest.raises(osub.OpenSubtitlesQuota):
+        await osub.download_vtt(1)
+    assert dl.call_count == 1
+    with pytest.raises(osub.OpenSubtitlesQuota):
+        await osub.download_vtt(2)  # inside the back-off: no upstream call
+    assert dl.call_count == 1
+    monkeypatch.setattr(osub, "_quota_until", 1.0)  # back-off elapsed
+    with pytest.raises(osub.OpenSubtitlesQuota):
+        await osub.download_vtt(3)
+    assert dl.call_count == 2  # asked upstream again

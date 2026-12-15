@@ -48,43 +48,80 @@ async def test_requires_session():
     assert res.status_code in (401, 403)
 
 
+RESOLVE = "backend.app.routers.opensubtitles.resolve_media_item"
+
+
+def _item(title: str = "Severance S02E03 1080p WEB-DL", *, adult: bool = False) -> AsyncMock:
+    return AsyncMock(return_value={"id": "sonarr:5", "title": title, "is_adult": adult, "file_path": ""})
+
+
+def _tok(file_id: int = 777) -> str:
+    return osub.sign_file(file_id)
+
+
 @pytest.mark.asyncio
-async def test_search_returns_hits(client):
-    with patch("backend.app.routers.opensubtitles.osub.search_subtitles", new=AsyncMock(return_value=[HIT])) as m:
+async def test_search_returns_signed_hits(client):
+    with (
+        patch(RESOLVE, new=_item()),
+        patch("backend.app.routers.opensubtitles.osub.search_subtitles", new=AsyncMock(return_value=[HIT])) as m,
+    ):
         res = await client.get(
             "/api/subtitles/search",
-            params={"tmdb_id": 95396, "season": 2, "episode": 3, "lang": "en"},
+            params={"item_id": "sonarr:5", "q": "Severance", "season": 2, "episode": 3, "lang": "en"},
         )
     assert res.status_code == 200
     body = res.json()
     assert body["enabled"] is True
     assert body["hits"][0]["file_id"] == 777
-    assert body["hits"][0]["url"] == "/api/subtitles/file/777.vtt"
+    url = body["hits"][0]["url"]
+    assert url.startswith("/api/subtitles/file/777.vtt?t=")
+    assert osub.verify_file(777, url.split("?t=")[1])
     m.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_search_disabled_reports_enabled_false(client, monkeypatch):
     monkeypatch.setattr(settings, "OPENSUBTITLES_API_KEY", "")
-    res = await client.get("/api/subtitles/search", params={"q": "severance"})
+    with patch(RESOLVE, new=_item()):
+        res = await client.get("/api/subtitles/search", params={"item_id": "sonarr:5", "q": "Severance"})
     assert res.status_code == 200
     assert res.json() == {"enabled": False, "hits": []}
 
 
 @pytest.mark.asyncio
-async def test_adult_requests_404_without_upstream_call(client):
+async def test_adult_items_404_without_upstream_call(client):
+    """Adult, unknown, swapped-title and marker items all 404 with no upstream call."""
+    from fastapi import HTTPException
+
     with patch("backend.app.routers.opensubtitles.osub.search_subtitles", new=AsyncMock()) as search:
-        r1 = await client.get("/api/subtitles/search", params={"q": "anything", "adult": 1})
-        r2 = await client.get("/api/subtitles/search", params={"q": "Some.Title.XXX.2160p"})
-        r3 = await client.get("/api/subtitles/file/777.vtt", params={"adult": 1})
-    assert (r1.status_code, r2.status_code, r3.status_code) == (404, 404, 404)
+        with patch(RESOLVE, new=_item("Studio Scene 2160p", adult=True)):
+            adult = await client.get("/api/subtitles/search", params={"item_id": "whisparr:9", "q": "Studio Scene"})
+        with patch(RESOLVE, new=AsyncMock(side_effect=HTTPException(status_code=404, detail="Media item not found"))):
+            missing = await client.get("/api/subtitles/search", params={"item_id": "whisparr:9", "q": "x"})
+        with patch(RESOLVE, new=_item("Severance S02E03")):
+            swapped = await client.get("/api/subtitles/search", params={"item_id": "sonarr:5", "q": "Some Other Title"})
+        with patch(RESOLVE, new=_item("Some.Title.XXX.2160p")):
+            marker = await client.get("/api/subtitles/search", params={"item_id": "qb:abc", "q": "Some Title XXX"})
+    assert (adult.status_code, missing.status_code, swapped.status_code, marker.status_code) == (404, 404, 404, 404)
     search.assert_not_awaited()
 
 
 @pytest.mark.asyncio
+async def test_file_needs_valid_signed_token(client):
+    with patch("backend.app.routers.opensubtitles.osub.download_vtt", new=AsyncMock(return_value="WEBVTT\n")) as dl:
+        none = await client.get("/api/subtitles/file/777.vtt")
+        forged = await client.get("/api/subtitles/file/777.vtt", params={"t": "9999999999.deadbeef"})
+        other = await client.get("/api/subtitles/file/778.vtt", params={"t": _tok(777)})
+        expired = await client.get("/api/subtitles/file/777.vtt", params={"t": osub.sign_file(777, now=1.0)})
+    assert (none.status_code, forged.status_code, other.status_code, expired.status_code) == (404, 404, 404, 404)
+    dl.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_file_returns_vtt_and_maps_errors(client):
+    params = {"t": _tok()}
     with patch("backend.app.routers.opensubtitles.osub.download_vtt", new=AsyncMock(return_value="WEBVTT\n\nx\n")):
-        ok = await client.get("/api/subtitles/file/777.vtt")
+        ok = await client.get("/api/subtitles/file/777.vtt", params=params)
     assert ok.status_code == 200
     assert ok.headers["content-type"].startswith("text/vtt")
     assert ok.text.startswith("WEBVTT")
@@ -93,27 +130,31 @@ async def test_file_returns_vtt_and_maps_errors(client):
     with patch(
         "backend.app.routers.opensubtitles.osub.download_vtt", new=AsyncMock(side_effect=osub.OpenSubtitlesQuota())
     ):
-        assert (await client.get("/api/subtitles/file/777.vtt")).status_code == 429
+        assert (await client.get("/api/subtitles/file/777.vtt", params=params)).status_code == 429
     with patch(
         "backend.app.routers.opensubtitles.osub.download_vtt", new=AsyncMock(side_effect=osub.OpenSubtitlesError())
     ):
-        assert (await client.get("/api/subtitles/file/777.vtt")).status_code == 502
+        assert (await client.get("/api/subtitles/file/777.vtt", params=params)).status_code == 502
     with patch(
         "backend.app.routers.opensubtitles.osub.download_vtt", new=AsyncMock(side_effect=osub.OpenSubtitlesDisabled())
     ):
-        assert (await client.get("/api/subtitles/file/777.vtt")).status_code == 404
+        assert (await client.get("/api/subtitles/file/777.vtt", params=params)).status_code == 404
 
 
 @pytest.mark.asyncio
-async def test_search_quota_and_upstream_error_mapping(client):
-    with patch(
-        "backend.app.routers.opensubtitles.osub.search_subtitles", new=AsyncMock(side_effect=osub.OpenSubtitlesError())
+async def test_search_upstream_error_mapping(client):
+    with (
+        patch(RESOLVE, new=_item()),
+        patch(
+            "backend.app.routers.opensubtitles.osub.search_subtitles",
+            new=AsyncMock(side_effect=osub.OpenSubtitlesError()),
+        ),
     ):
-        res = await client.get("/api/subtitles/search", params={"q": "severance"})
+        res = await client.get("/api/subtitles/search", params={"item_id": "sonarr:5", "q": "Severance"})
     assert res.status_code == 502
 
 
 @pytest.mark.asyncio
-async def test_search_needs_some_identifier(client):
-    res = await client.get("/api/subtitles/search")
-    assert res.status_code == 422
+async def test_search_needs_item_and_query(client):
+    assert (await client.get("/api/subtitles/search")).status_code == 422
+    assert (await client.get("/api/subtitles/search", params={"q": "severance"})).status_code == 422

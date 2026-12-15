@@ -13,18 +13,24 @@ const IDLE: OpenSubtitlesState = { enabled: false, hits: [], loading: false, err
 
 /**
  * Online subtitle suggestions for the playing title. Never requests anything for adult titles (the server
- * refuses them too), and stays idle until `active` so the lookup only happens when the player is open.
+ * decides this itself from the item id and refuses them too), and stays idle until `active` so the lookup only happens when the player is open.
  */
-export function useOpenSubtitles(title: string, isAdult: boolean, active: boolean, lang = 'en'): OpenSubtitlesState {
+export function useOpenSubtitles(
+  itemId: string | null,
+  title: string,
+  isAdult: boolean,
+  active: boolean,
+  lang = 'en',
+): OpenSubtitlesState {
   const [state, setState] = useState<OpenSubtitlesState>(IDLE);
 
   useEffect(() => {
-    const query = isAdult || !active ? null : onlineSubtitleQuery(title);
+    const query = isAdult || !active || !itemId ? null : onlineSubtitleQuery(title);
     if (!query) {
       setState(IDLE);
       return;
     }
-    const params = new URLSearchParams({ q: query.q, lang });
+    const params = new URLSearchParams({ item_id: itemId as string, q: query.q, lang });
     if (query.season !== undefined) params.set('season', String(query.season));
     if (query.episode !== undefined) params.set('episode', String(query.episode));
     if (query.year !== undefined) params.set('year', String(query.year));
@@ -42,7 +48,7 @@ export function useOpenSubtitles(title: string, isAdult: boolean, active: boolea
         setState({ enabled: true, hits: [], loading: false, error: err instanceof Error ? err.message : 'failed' });
       });
     return () => ctrl.abort();
-  }, [title, isAdult, active, lang]);
+  }, [itemId, title, isAdult, active, lang]);
 
   return state;
 }

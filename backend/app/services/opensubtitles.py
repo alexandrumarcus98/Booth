@@ -12,16 +12,21 @@ Adult titles must never reach this module: the router refuses them before any ca
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import logging
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
 from backend.app.config import settings
 from backend.app.services.http_clients import get_search_client
 from backend.app.services.subtitles import _decode_subtitle, srt_to_vtt
+from backend.app.services.url_safety import validate_download_url
 
 logger = logging.getLogger("muuvies.opensubtitles")
 
@@ -29,6 +34,10 @@ _BASE_URL = "https://api.opensubtitles.com/api/v1"
 _USER_AGENT = "Booth v1.0"
 _SEARCH_TTL_SECONDS = 600
 _SEARCH_CACHE_MAX = 200
+_QUOTA_BACKOFF_SECONDS = 3600
+_MAX_REDIRECTS = 3
+# Only OpenSubtitles' own API hosts may receive the API key and bearer token.
+_API_HOST_RE = re.compile(r"\A(?:[a-z0-9-]+\.)+opensubtitles\.com\Z")
 
 
 class OpenSubtitlesDisabled(Exception):
@@ -57,17 +66,41 @@ class SubtitleHit:
 _token: str | None = None
 _base_url: str = _BASE_URL
 _remaining: int | None = None
+_quota_until: float = 0.0
 _login_lock: asyncio.Lock | None = None
 _search_cache: dict[tuple[Any, ...], tuple[float, list[SubtitleHit]]] = {}
 
 
 def reset_state() -> None:
-    global _token, _base_url, _remaining, _login_lock
+    global _token, _base_url, _remaining, _quota_until, _login_lock
     _token = None
     _base_url = _BASE_URL
     _remaining = None
+    _quota_until = 0.0
     _login_lock = None
     _search_cache.clear()
+
+
+_FILE_TOKEN_TTL_SECONDS = 4 * 3600
+
+
+def sign_file(file_id: int, *, now: float | None = None) -> str:
+    """Token proving a search for a server-verified, non-adult item returned this file id."""
+    exp = int((time.time() if now is None else now) + _FILE_TOKEN_TTL_SECONDS)
+    mac = hmac.new(settings.SECRET_KEY.encode(), f"osub:{int(file_id)}:{exp}".encode(), hashlib.sha256)
+    return f"{exp}.{mac.hexdigest()[:32]}"
+
+
+def verify_file(file_id: int, token: str, *, now: float | None = None) -> bool:
+    try:
+        exp_s, sig = token.split(".", 1)
+        exp = int(exp_s)
+    except ValueError:
+        return False
+    if exp < (time.time() if now is None else now):
+        return False
+    mac = hmac.new(settings.SECRET_KEY.encode(), f"osub:{int(file_id)}:{exp}".encode(), hashlib.sha256)
+    return hmac.compare_digest(mac.hexdigest()[:32], sig)
 
 
 def is_configured() -> bool:
@@ -116,8 +149,8 @@ async def _login(*, force: bool = False) -> None:
             raise OpenSubtitlesError("login returned an unexpected payload") from exc
         allowed = (data.get("user") or {}).get("allowed_downloads")
         _remaining = int(allowed) if isinstance(allowed, int) else None
-        host = str(data.get("base_url") or "").strip()
-        _base_url = f"https://{host}/api/v1" if host and "/" not in host else _BASE_URL
+        host = str(data.get("base_url") or "").strip().lower()
+        _base_url = f"https://{host}/api/v1" if _API_HOST_RE.fullmatch(host) else _BASE_URL
 
 
 def _parse_hits(payload: Any) -> list[SubtitleHit]:
@@ -190,9 +223,17 @@ async def search_subtitles(
 
 
 async def download_vtt(file_id: int) -> str:
-    global _remaining
+    global _remaining, _quota_until
     _require_configured()
-    if _remaining is not None and _remaining <= 0:
+    now = time.time()
+    if _quota_until:
+        if now < _quota_until:
+            raise OpenSubtitlesQuota("download limit reached")
+        # The allowance resets about daily; after the back-off, ask upstream again.
+        _quota_until = 0.0
+        _remaining = None
+    elif _remaining is not None and _remaining <= 0:
+        _quota_until = now + _QUOTA_BACKOFF_SECONDS
         raise OpenSubtitlesQuota("download limit reached")
     await _login()
 
@@ -211,7 +252,7 @@ async def download_vtt(file_id: int) -> str:
     except httpx.HTTPError as exc:
         raise OpenSubtitlesError("download failed") from exc
     if resp.status_code in (406, 429):
-        _remaining = 0 if resp.status_code == 406 else _remaining
+        _quota_until = time.time() + _QUOTA_BACKOFF_SECONDS
         raise OpenSubtitlesQuota("download limit reached")
     if resp.status_code != 200:
         raise OpenSubtitlesError(f"download failed ({resp.status_code})")
@@ -222,13 +263,31 @@ async def download_vtt(file_id: int) -> str:
         raise OpenSubtitlesError("download returned an unexpected payload") from exc
     if isinstance(data.get("remaining"), int):
         _remaining = data["remaining"]
-    if not link.startswith("https://"):
-        raise OpenSubtitlesError("download link is not https")
+    content = await _fetch_subtitle_file(link)
+    return srt_to_vtt(_decode_subtitle(content, None))
 
-    try:
-        file_resp = await get_search_client().get(link)
-    except httpx.HTTPError as exc:
-        raise OpenSubtitlesError("subtitle file fetch failed") from exc
-    if file_resp.status_code != 200:
-        raise OpenSubtitlesError(f"subtitle file fetch failed ({file_resp.status_code})")
-    return srt_to_vtt(_decode_subtitle(file_resp.content, None))
+
+async def _fetch_subtitle_file(link: str) -> bytes:
+    """Fetch the short-lived subtitle link, validating the URL and every redirect hop (no private/loopback targets)."""
+    url = link
+    for _ in range(_MAX_REDIRECTS + 1):
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or parsed.port not in (None, 443):
+            raise OpenSubtitlesError("download link is not a plain https URL")
+        ok, _reason = await validate_download_url(url, allow_prowlarr=False)
+        if not ok:
+            raise OpenSubtitlesError("download link is not allowed")
+        try:
+            resp = await get_search_client().get(url, follow_redirects=False)
+        except httpx.HTTPError as exc:
+            raise OpenSubtitlesError("subtitle file fetch failed") from exc
+        if resp.status_code in (301, 302, 303, 307, 308):
+            location = resp.headers.get("location")
+            if not location:
+                raise OpenSubtitlesError("subtitle redirect without location")
+            url = urljoin(url, location)
+            continue
+        if resp.status_code != 200:
+            raise OpenSubtitlesError(f"subtitle file fetch failed ({resp.status_code})")
+        return resp.content
+    raise OpenSubtitlesError("too many redirects")

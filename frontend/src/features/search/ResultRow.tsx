@@ -5,6 +5,7 @@ import {
   formatCachedSeenAge,
   formatMediaSub,
   isEditableElement,
+  isGamesRow,
   isNonAdultRow,
   mediaToLightboxImages,
   normalizeMediaLookupKey,
@@ -86,7 +87,9 @@ export function ResultRow({
   const canMediaFrames = !canPreview && isNonAdultRow(item, category);
   const isAdultRow = arrTarget === 'whisparr' || !isNonAdultRow(item, category);
   const isMagnetOnly = !item.download_url && Boolean(item.magnet_url || item.info_hash);
-  const useQuickGrabDefault = isAdultRow || isMagnetOnly;
+  const isGamesResult = isGamesRow(item) || category === 'games';
+  // Games never go through Radarr/Sonarr: they are sent straight to qBittorrent.
+  const useQuickGrabDefault = isAdultRow || isMagnetOnly || isGamesResult;
   const canHover = canPreview || canMediaFrames;
   const rowMediaKey = canMediaFrames ? normalizeMediaLookupKey(item.title, item.category || category) : '';
   const rowMedia: MediaPreviewInfo | null | undefined = rowMediaKey ? mediaPreviewsByKey[rowMediaKey] : undefined;

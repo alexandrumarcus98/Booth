@@ -21,6 +21,7 @@ logger = logging.getLogger("muuvies.release_cache")
 
 RELEASE_CACHE_TTL_DAYS = 30
 RELEASE_CACHE_MAX_ROWS = 200_000
+_MAX_CANDIDATE_PAGES = 8
 
 _TRANSIENT_PAYLOAD_KEYS = frozenset(
     {
@@ -28,6 +29,11 @@ _TRANSIENT_PAYLOAD_KEYS = frozenset(
         "already_grabbed",
         "cached_seen_at",
         "cached_age_minutes",
+        # Library matching depends on the searcher's vault state (a public release can match a Whisparr title),
+        # so it is recomputed per request and never persisted or replayed.
+        "in_library",
+        "library_item_id",
+        "library_item_title",
     }
 )
 _WORD_RE = re.compile(r"[a-z0-9]+")
@@ -41,9 +47,17 @@ def _normalize_search_text(raw: str) -> str:
     return " ".join(_WORD_RE.findall((raw or "").lower())).strip()
 
 
+def _json_default(value: Any) -> Any:
+    """Nested pydantic models (e.g. QualityBadge) are stored as plain dicts, not their string repr."""
+    dump = getattr(value, "model_dump", None)
+    if callable(dump):
+        return dump(mode="json")
+    return str(value)
+
+
 def _serialize_payload(item: dict[str, Any]) -> str:
     clean = {k: v for k, v in item.items() if k not in _TRANSIENT_PAYLOAD_KEYS}
-    return json.dumps(clean, separators=(",", ":"), default=str)
+    return json.dumps(clean, separators=(",", ":"), default=_json_default)
 
 
 def _as_utc_aware(dt: datetime) -> datetime:
@@ -221,92 +235,103 @@ async def query_release_cache(
     else:
         adult_filter = None
 
-    try:
-        async with engine.connect() as conn:
-            if trigram_tokens:
-                fts_expr = " ".join(f'"{tok}"' for tok in trigram_tokens)
-                sql = text(
-                    """
-                    SELECT r.payload, r.seeders, r.last_seen, r.is_adult
-                    FROM release_cache_fts f
-                    JOIN release_cache r ON r.id = f.rowid
-                    WHERE release_cache_fts MATCH :fts_expr
-                      AND r.last_seen >= :cutoff
-                      AND (:adult_filter IS NULL OR r.is_adult = :adult_filter)
-                    ORDER BY r.last_seen DESC, r.seeders DESC
-                    LIMIT :limit
-                    """
-                )
-                rows = (
-                    await conn.execute(
-                        sql,
-                        {
-                            "fts_expr": fts_expr,
-                            "cutoff": cutoff_naive,
-                            "adult_filter": adult_filter,
-                            "limit": fetch_limit,
-                        },
+    async def _fetch_page(offset: int) -> list[Any]:
+        try:
+            async with engine.connect() as conn:
+                if trigram_tokens:
+                    fts_expr = " ".join(f'"{tok}"' for tok in trigram_tokens)
+                    sql = text(
+                        """
+                        SELECT r.payload, r.seeders, r.last_seen, r.is_adult
+                        FROM release_cache_fts f
+                        JOIN release_cache r ON r.id = f.rowid
+                        WHERE release_cache_fts MATCH :fts_expr
+                          AND r.last_seen >= :cutoff
+                          AND (:adult_filter IS NULL OR r.is_adult = :adult_filter)
+                        ORDER BY r.last_seen DESC, r.seeders DESC
+                        LIMIT :limit OFFSET :offset
+                        """
                     )
-                ).fetchall()
-            else:
-                like_pat = f"%{norm_q}%"
-                sql = text(
-                    """
-                    SELECT r.payload, r.seeders, r.last_seen, r.is_adult
-                    FROM release_cache r
-                    WHERE r.normalized_title LIKE :like_pat
-                      AND r.last_seen >= :cutoff
-                      AND (:adult_filter IS NULL OR r.is_adult = :adult_filter)
-                    ORDER BY r.last_seen DESC, r.seeders DESC
-                    LIMIT :limit
-                    """
-                )
-                rows = (
-                    await conn.execute(
-                        sql,
-                        {
-                            "like_pat": like_pat,
-                            "cutoff": cutoff_naive,
-                            "adult_filter": adult_filter,
-                            "limit": fetch_limit,
-                        },
+                    rows = (
+                        await conn.execute(
+                            sql,
+                            {
+                                "fts_expr": fts_expr,
+                                "cutoff": cutoff_naive,
+                                "adult_filter": adult_filter,
+                                "limit": fetch_limit,
+                                "offset": offset,
+                            },
+                        )
+                    ).fetchall()
+                else:
+                    like_pat = f"%{norm_q}%"
+                    sql = text(
+                        """
+                        SELECT r.payload, r.seeders, r.last_seen, r.is_adult
+                        FROM release_cache r
+                        WHERE r.normalized_title LIKE :like_pat
+                          AND r.last_seen >= :cutoff
+                          AND (:adult_filter IS NULL OR r.is_adult = :adult_filter)
+                        ORDER BY r.last_seen DESC, r.seeders DESC
+                        LIMIT :limit OFFSET :offset
+                        """
                     )
-                ).fetchall()
-    except Exception as exc:
-        logger.debug("release_cache query skipped: %s", exc)
-        return []
+                    rows = (
+                        await conn.execute(
+                            sql,
+                            {
+                                "like_pat": like_pat,
+                                "cutoff": cutoff_naive,
+                                "adult_filter": adult_filter,
+                                "limit": fetch_limit,
+                                "offset": offset,
+                            },
+                        )
+                    ).fetchall()
+                return list(rows)
+        except Exception as exc:
+            logger.debug("release_cache query skipped: %s", exc)
+            return []
 
     results: list[dict[str, Any]] = []
-    for raw_payload, db_seeders, raw_last_seen, db_is_adult in rows:
-        if db_is_adult and not vault_unlocked:
-            continue
-        try:
-            item = json.loads(raw_payload)
-        except (TypeError, ValueError) as exc:
-            logger.debug("release_cache skipped malformed payload: %s", exc)
-            continue
-        if not isinstance(item, dict):
-            continue
-        if not vault_unlocked and is_adult_item(item):
-            continue
-        if not _matches_category_filter(item, cat_low):
-            continue
-        # Ensure short tokens (<3 chars) also match when trigram filtered only longer tokens.
-        if trigram_tokens and len(trigram_tokens) < len(tokens):
-            hay = _normalize_search_text(str(item.get("title") or ""))
-            if not all(tok in hay for tok in tokens):
-                continue
-
-        seen_dt = _parse_db_timestamp(raw_last_seen) or current_utc
-        age_min = max(0, int((current_utc - seen_dt).total_seconds() // 60))
-        item["seeders"] = int(db_seeders if db_seeders is not None else (item.get("seeders") or 0))
-        item["cached_seen_at"] = seen_dt.isoformat()
-        item["cached_age_minutes"] = age_min
-        item.pop("preview_token", None)
-        results.append(item)
-        if len(results) >= limit:
+    # The category filter runs after SQL, so page through candidates until enough rows match (bounded).
+    for page in range(_MAX_CANDIDATE_PAGES):
+        rows = await _fetch_page(page * fetch_limit)
+        if not rows:
             break
+        for raw_payload, db_seeders, raw_last_seen, db_is_adult in rows:
+            if db_is_adult and not vault_unlocked:
+                continue
+            try:
+                item = json.loads(raw_payload)
+            except (TypeError, ValueError) as exc:
+                logger.debug("release_cache skipped malformed payload: %s", exc)
+                continue
+            if not isinstance(item, dict):
+                continue
+            if not vault_unlocked and is_adult_item(item):
+                continue
+            if not _matches_category_filter(item, cat_low):
+                continue
+            # Ensure short tokens (<3 chars) also match when trigram filtered only longer tokens.
+            if trigram_tokens and len(trigram_tokens) < len(tokens):
+                hay = _normalize_search_text(str(item.get("title") or ""))
+                if not all(tok in hay for tok in tokens):
+                    continue
 
+            seen_dt = _parse_db_timestamp(raw_last_seen) or current_utc
+            age_min = max(0, int((current_utc - seen_dt).total_seconds() // 60))
+            item["seeders"] = int(db_seeders if db_seeders is not None else (item.get("seeders") or 0))
+            item["cached_seen_at"] = seen_dt.isoformat()
+            item["cached_age_minutes"] = age_min
+            for key in _TRANSIENT_PAYLOAD_KEYS - {"cached_seen_at", "cached_age_minutes"}:
+                item.pop(key, None)  # rows stored before these became transient
+            results.append(item)
+            if len(results) >= limit:
+                return results
+        if len(rows) < fetch_limit:
+            break
     return results
 
 
@@ -417,13 +442,14 @@ async def seed_search_cache_from_release_cache(
             except (TypeError, ValueError) as exc:
                 logger.debug("release_cache startup seed skipped malformed payload: %s", exc)
                 continue
-            if not isinstance(item, dict) or is_adult_item(item):
+            if not isinstance(item, dict) or is_adult_item(item) or _is_games_row(item):
                 continue
             seen_dt = _parse_db_timestamp(raw_last_seen) or current_utc
             item["seeders"] = int(db_seeders if db_seeders is not None else (item.get("seeders") or 0))
             item["cached_seen_at"] = seen_dt.isoformat()
             item["cached_age_minutes"] = max(0, int((current_utc - seen_dt).total_seconds() // 60))
-            item.pop("preview_token", None)
+            for key in _TRANSIENT_PAYLOAD_KEYS - {"cached_seen_at", "cached_age_minutes"}:
+                item.pop(key, None)
             parsed.append(item)
 
         if not parsed:

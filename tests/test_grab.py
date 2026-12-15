@@ -286,3 +286,29 @@ async def test_quick_grab_adult_uses_adult_manual_category_and_vault_stealth(
         q_locked = await client.get("/api/queue")
         assert q_locked.status_code == 200
         assert [item["category"] for item in q_locked.json()] == ["Movies"]
+
+
+@pytest.mark.asyncio
+async def test_games_grab_goes_straight_to_qbittorrent_games_category_never_radarr(monkeypatch):
+    from backend.app.services import qbittorrent as qb_mod
+
+    add_mock = AsyncMock(return_value=(True, None, 200))
+    monkeypatch.setattr(qb_mod.qb_client, "add_torrent_with_status", add_mock)
+    payload = {
+        "title": "Some.Game.Repack-GRP",
+        "category": "PC/Games",
+        "indexer": "MockGames",
+        "magnet_url": "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+    }
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        login = await client.post(
+            "/api/auth/login", json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD}
+        )
+        assert login.status_code == 200
+        quick = await client.post("/api/grab/quick", json=payload)
+        assert quick.status_code == 200
+        assert add_mock.await_args.kwargs["category"] == "Games"
+        # The arr path must refuse games rather than hand them to Radarr.
+        arr = await client.post("/api/grab/arr", json={**payload, "target": "radarr"})
+    assert arr.status_code == 400

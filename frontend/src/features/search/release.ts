@@ -145,7 +145,11 @@ export function sortSearchResults(
 
 export function itemMergeKey(item: SearchResultItem): string {
   const ih = (item.info_hash || '').trim().toLowerCase();
-  return ih.length >= 32 ? `ih:${ih}` : `g:${item.guid}`;
+  if (ih.length >= 32) return `ih:${ih}`;
+  // Same release from another indexer: the server matches by normalized title and size when no hash exists.
+  const title = (item.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  if (title && typeof item.size === 'number' && item.size > 0) return `ts:${title}:${item.size}`;
+  return `g:${item.guid}`;
 }
 
 export function sortWithDisplayLock(

@@ -3823,7 +3823,7 @@ export interface operations {
     get_subtitle_file: {
         parameters: {
             query?: {
-                adult?: boolean;
+                t?: string;
             };
             header?: never;
             path: {
@@ -3855,14 +3855,13 @@ export interface operations {
     };
     search_subtitles: {
         parameters: {
-            query?: {
-                tmdb_id?: number | null;
-                q?: string | null;
+            query: {
+                item_id: string;
+                q: string;
                 season?: number | null;
                 episode?: number | null;
                 year?: number | null;
                 lang?: string;
-                adult?: boolean;
             };
             header?: never;
             path?: never;

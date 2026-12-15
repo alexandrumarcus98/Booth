@@ -5265,12 +5265,13 @@
           },
           {
             "in": "query",
-            "name": "adult",
+            "name": "t",
             "required": false,
             "schema": {
-              "default": false,
-              "title": "Adult",
-              "type": "boolean"
+              "default": "",
+              "maxLength": 120,
+              "title": "T",
+              "type": "string"
             }
           }
         ],
@@ -5306,37 +5307,24 @@
         "parameters": [
           {
             "in": "query",
-            "name": "tmdb_id",
-            "required": false,
+            "name": "item_id",
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Tmdb Id"
+              "maxLength": 300,
+              "minLength": 1,
+              "title": "Item Id",
+              "type": "string"
             }
           },
           {
             "in": "query",
             "name": "q",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 200,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Q"
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
             }
           },
           {
@@ -5402,16 +5390,6 @@
               "maxLength": 40,
               "title": "Lang",
               "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "adult",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Adult",
-              "type": "boolean"
             }
           }
         ],

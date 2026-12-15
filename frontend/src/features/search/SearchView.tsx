@@ -345,7 +345,7 @@ export default function SearchView({
                     Other releases
                   </h2>
                   <div className={`ws-result-table${compact ? ' is-compact' : ''}`} role="list">
-                    {seriesView.ungrouped.slice(0, 20).map((item) => (
+                    {seriesView.ungrouped.map((item) => (
                       <Fragment key={item.guid}>{renderResultRow(item)}</Fragment>
                     ))}
                   </div>

@@ -3,8 +3,9 @@ import { apiFetch } from '@/lib/api';
 import { PlayIcon, SearchIcon } from '@/components/ui';
 import type { LibraryItem, LibraryResponse } from '@/types/api';
 
+type Tagged = { item: LibraryItem; key: string };
 type Filter = 'all' | 'movies' | 'tv' | 'adult';
-type Order = 'recent' | 'title' | 'year';
+type Order = 'default' | 'title' | 'year';
 
 export interface LibraryViewProps {
   vaultUnlocked: boolean;
@@ -17,7 +18,7 @@ export default function LibraryView({ vaultUnlocked, onOpenPlayer, onPrefetchMan
   const [library, setLibrary] = useState<LibraryResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
-  const [order, setOrder] = useState<Order>('recent');
+  const [order, setOrder] = useState<Order>('default');
   const [text, setText] = useState('');
 
   useEffect(() => {
@@ -38,12 +39,20 @@ export default function LibraryView({ vaultUnlocked, onOpenPlayer, onPrefetchMan
   const adult = useMemo(() => (vaultUnlocked ? (library?.adult ?? []) : []), [library, vaultUnlocked]);
 
   const items = useMemo(() => {
-    let list: LibraryItem[] =
-      filter === 'movies' ? movies : filter === 'tv' ? shows : filter === 'adult' ? adult : [...movies, ...shows, ...adult];
+    // Ids are per-service (a movie and a show can share one), so keys are namespaced by shelf.
+    const tag = (rows: LibraryItem[], kind: string): Tagged[] => rows.map((item) => ({ item, key: `${kind}:${item.id}` }));
+    let list: Tagged[] =
+      filter === 'movies'
+        ? tag(movies, 'm')
+        : filter === 'tv'
+          ? tag(shows, 's')
+          : filter === 'adult'
+            ? tag(adult, 'a')
+            : [...tag(movies, 'm'), ...tag(shows, 's'), ...tag(adult, 'a')];
     const q = text.trim().toLowerCase();
-    if (q) list = list.filter((i) => i.title.toLowerCase().includes(q));
-    if (order === 'title') list = [...list].sort((a, b) => a.title.localeCompare(b.title));
-    if (order === 'year') list = [...list].sort((a, b) => Number(b.year ?? 0) - Number(a.year ?? 0));
+    if (q) list = list.filter(({ item }) => item.title.toLowerCase().includes(q));
+    if (order === 'title') list = [...list].sort((a, b) => a.item.title.localeCompare(b.item.title));
+    if (order === 'year') list = [...list].sort((a, b) => Number(b.item.year ?? 0) - Number(a.item.year ?? 0));
     return list;
   }, [filter, order, text, movies, shows, adult]);
 
@@ -78,7 +87,7 @@ export default function LibraryView({ vaultUnlocked, onOpenPlayer, onPrefetchMan
             onChange={(e) => setOrder(e.target.value as Order)}
             aria-label="Sort library"
           >
-            <option value="recent">Recently added</option>
+            <option value="default">Default order</option>
             <option value="title">Title</option>
             <option value="year">Year</option>
           </select>
@@ -105,11 +114,11 @@ export default function LibraryView({ vaultUnlocked, onOpenPlayer, onPrefetchMan
       {library && items.length === 0 && <p className="bp-muted">Nothing matches.</p>}
 
       <div className="ws-media-grid ws-media-grid--poster">
-        {items.map((item) => {
+        {items.map(({ item, key }) => {
           const id = String(item.id);
           const meta = [item.year, item.resolution, item.type].filter(Boolean).join(' · ');
           return (
-            <article key={id} className="ws-tile-card">
+            <article key={key} className="ws-tile-card">
               <button
                 type="button"
                 className="ws-tile"

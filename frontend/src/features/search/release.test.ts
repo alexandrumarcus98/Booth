@@ -367,3 +367,19 @@ describe('categories, games and resolution sort', () => {
     expect(sorted.map((r) => r.guid)).toEqual(['c', 'a', 'b']);
   });
 });
+
+describe('itemMergeKey without an info hash', () => {
+  it('matches the same release from two indexers by normalized title and size, like the server', () => {
+    const a = makeSearchItem({ category: 'Movies', guid: 'idx1-a', title: 'Some.Show.S01E02.1080p', size: 1_500_000_000, info_hash: '' });
+    const b = makeSearchItem({ category: 'Movies', guid: 'idx2-b', title: 'some show s01e02 1080p', size: 1_500_000_000, info_hash: '' });
+    expect(itemMergeKey(a as never)).toBe(itemMergeKey(b as never));
+  });
+
+  it('keeps different sizes apart and prefers the info hash when present', () => {
+    const a = makeSearchItem({ category: 'Movies', guid: 'a', title: 'Same.Title.1080p', size: 1_000, info_hash: '' });
+    const b = makeSearchItem({ category: 'Movies', guid: 'b', title: 'Same.Title.1080p', size: 2_000, info_hash: '' });
+    expect(itemMergeKey(a as never)).not.toBe(itemMergeKey(b as never));
+    const hash = 'a'.repeat(40);
+    expect(itemMergeKey(makeSearchItem({ category: 'Movies', guid: 'x', title: 't', size: 1, info_hash: hash }) as never)).toBe(`ih:${hash}`);
+  });
+});

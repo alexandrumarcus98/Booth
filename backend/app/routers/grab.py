@@ -117,6 +117,8 @@ async def quick_grab(
     qb_category = "Movies"
     if is_adult:
         qb_category = "adult-manual"
+    elif "game" in cat_lower:
+        qb_category = "Games"  # direct download only: no *arr watches this category
     elif "tv" in cat_lower or "series" in cat_lower:
         qb_category = "TV Shows"
 
@@ -203,6 +205,12 @@ async def arr_monitor(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Adult releases are sent directly to qBittorrent; Whisparr monitoring is disabled.",
+        )
+
+    if "game" in cat_lower:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Games are sent directly to qBittorrent; Radarr and Sonarr do not manage them.",
         )
 
     await _validate_grab_urls(payload.download_url, payload.magnet_url, payload.info_hash)
