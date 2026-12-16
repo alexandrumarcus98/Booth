@@ -2,6 +2,7 @@ import { InfoTooltip, RowActionMenu } from '@/components/ui';
 import type { MediaPreviewInfo, PreviewImageItem, SearchResultItem } from '@/types/api';
 import {
   adultToLightboxImages,
+  formatCachedSeenAge,
   formatMediaSub,
   isEditableElement,
   isNonAdultRow,
@@ -146,12 +147,24 @@ export function ResultRow({
       <span
         className="ws-num ws-seeds"
         data-label="Seeds"
-        title={typeof item.leechers === 'number' ? `${item.seeders ?? 0} seeding, ${item.leechers} leeching` : undefined}
+        title={
+          typeof item.cached_age_minutes === 'number'
+            ? `${item.seeders ?? 0} seeders (${formatCachedSeenAge(item.cached_age_minutes)})`
+            : typeof item.leechers === 'number'
+              ? `${item.seeders ?? 0} seeding, ${item.leechers} leeching`
+              : undefined
+        }
       >
-        {typeof item.seeders === 'number' ? item.seeders : '—'}
-        <span className={`ws-health${health.weak ? ' is-weak' : ''}`} aria-hidden="true">
-          <span style={{ width: `${health.pct}%` }} />
-        </span>
+        {typeof item.cached_age_minutes === 'number' ? (
+          <span className="bp-muted">{formatCachedSeenAge(item.cached_age_minutes)}</span>
+        ) : (
+          <>
+            {typeof item.seeders === 'number' ? item.seeders : '—'}
+            <span className={`ws-health${health.weak ? ' is-weak' : ''}`} aria-hidden="true">
+              <span style={{ width: `${health.pct}%` }} />
+            </span>
+          </>
+        )}
       </span>
       <span className="ws-num ws-hide-sm">{typeof item.muuvies_score === 'number' ? item.muuvies_score : '—'}</span>
 

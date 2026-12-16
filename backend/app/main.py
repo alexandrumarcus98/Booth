@@ -56,6 +56,7 @@ from backend.app.services.library_mirror import (
     ensure_library_mirror_schema,
     run_library_sync_loop,
 )
+from backend.app.services.release_cache import seed_search_cache_from_release_cache
 from backend.app.services.retention import run_retention_loop
 from backend.app.services.streaming import close_sftp_pool
 from backend.app.services.subtitles import cancel_extractions
@@ -143,11 +144,13 @@ async def lifespan(app: FastAPI):
     app.state.telemetry_client = telemetry_client
     app.state.preview_client = get_preview_client()
 
-    # 5. Ensure local SQLite FTS5 mirror schema & start background sync/prewarm loops
+    # 5. Ensure local SQLite FTS5 mirror schema, seed search_cache from release_cache, & start loops
     await ensure_library_mirror_schema()
+    is_test_run = "pytest" in sys.modules or os.getenv("ENVIRONMENT", "").strip().lower() == "test"
+    if not is_test_run:
+        await seed_search_cache_from_release_cache()
     sync_task = asyncio.create_task(run_library_sync_loop(interval_seconds=600))
     prewarm_task = asyncio.create_task(run_catalogue_prewarm_loop(interval_seconds=3600, top_n=15))
-    is_test_run = "pytest" in sys.modules or os.getenv("ENVIRONMENT", "").strip().lower() == "test"
     watchdog_task = None if is_test_run else asyncio.create_task(run_watchdog_alert_loop(interval_seconds=1800))
     retention_task = None if is_test_run else asyncio.create_task(run_retention_loop(interval_seconds=86400))
 

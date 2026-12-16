@@ -1658,6 +1658,28 @@
             ],
             "title": "Best Source"
           },
+          "cached_age_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Age Minutes"
+          },
+          "cached_seen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Seen At"
+          },
           "can_grab": {
             "default": true,
             "title": "Can Grab",

@@ -1809,6 +1809,10 @@ export interface components {
             badges?: components["schemas"]["QualityBadge"][];
             /** Best Source */
             best_source?: string | null;
+            /** Cached Age Minutes */
+            cached_age_minutes?: number | null;
+            /** Cached Seen At */
+            cached_seen_at?: string | null;
             /**
              * Can Grab
              * @default true

@@ -151,6 +151,8 @@ class SearchResultItem(BaseModel):
     ai_analysis: str | None = None
     preview_token: str | None = None
     res: str | None = None
+    cached_seen_at: str | None = None
+    cached_age_minutes: int | None = None
 
 
 class AdultPreviewImage(BaseModel):

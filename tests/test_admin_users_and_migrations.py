@@ -52,6 +52,8 @@ async def test_alembic_upgrade_on_empty_database(tmp_path):
                 "playback_progress",
                 "library_items",
                 "library_items_fts",
+                "release_cache",
+                "release_cache_fts",
             }.issubset(tables)
 
             audit_cols = {row[1] for row in (await conn.execute(text("PRAGMA table_info(audit_logs)"))).fetchall()}
@@ -83,8 +85,9 @@ async def test_alembic_stamps_and_upgrades_legacy_database(tmp_path):
         # Build DB via the legacy pre-Alembic path (create_all + raw FTS5, no alembic_version)
         async with test_engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-            # Columns added by post-baseline migrations did not exist in pre-Alembic databases.
+            # Columns/tables added by post-baseline migrations did not exist in pre-Alembic databases.
             await conn.execute(text("ALTER TABLE audit_logs DROP COLUMN is_adult"))
+            await conn.execute(text("DROP TABLE IF EXISTS release_cache"))
             await conn.execute(
                 text("CREATE INDEX IF NOT EXISTS ix_grab_history_created_at ON grab_history (created_at DESC)")
             )
