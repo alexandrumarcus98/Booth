@@ -178,7 +178,8 @@
   }
 
   @media (width < 560px) {
-    .ws-media-grid {
+    /* Home shelves scroll sideways on phones; the Library page keeps its vertical grid. */
+    .ws-idle .ws-media-grid {
       display: flex;
       overflow-x: auto;
       scroll-snap-type: x mandatory;
@@ -187,7 +188,7 @@
       padding-bottom: 4px;
     }
 
-    .ws-tile-card {
+    .ws-idle .ws-tile-card {
       flex: 0 0 78%;
       scroll-snap-align: start;
     }

@@ -199,3 +199,16 @@ async def test_download_quota_expires_after_backoff(monkeypatch):
     with pytest.raises(osub.OpenSubtitlesQuota):
         await osub.download_vtt(3)
     assert dl.call_count == 2  # asked upstream again
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize("status", [307, 308])
+async def test_credentialed_calls_never_follow_redirects(status):
+    other = respx.route(host="elsewhere.example").mock(return_value=httpx.Response(200, json={"token": "x"}))
+    respx.post(f"{BASE}/login").mock(
+        return_value=httpx.Response(status, headers={"location": "https://elsewhere.example/login"})
+    )
+    with pytest.raises(osub.OpenSubtitlesError):
+        await osub.download_vtt(1)
+    assert not other.called  # neither Api-Key nor the password body reached the redirect target

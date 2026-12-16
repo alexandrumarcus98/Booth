@@ -569,3 +569,24 @@ async def test_query_qualifiers_are_enforced_on_cached_rows():
     hits = await query_release_cache("Dune 2160p", vault_unlocked=False)
     assert [h["guid"] for h in hits] == ["dune-4k"]
     assert {h["guid"] for h in await query_release_cache("Dune", vault_unlocked=False)} == {"dune-4k", "dune-hd"}
+
+
+@pytest.mark.asyncio
+async def test_in_library_badge_is_never_persisted_or_replayed():
+    from backend.app.schemas import QualityBadge
+
+    row = _sample_release(guid="badge-lib", title="Public.Release.2024.1080p")
+    row["badges"] = [QualityBadge(label="In Library", color="yellow"), QualityBadge(label="1080p", color="blue")]
+    await upsert_releases([row], query="Public Release")
+    async with AsyncSessionLocal() as session:
+        stored = (await session.execute(select(ReleaseCache).where(ReleaseCache.guid == "badge-lib"))).scalar_one()
+    assert "In Library" not in stored.payload
+    # legacy row written before the fix: still stripped on replay
+    legacy = json.loads(stored.payload)
+    legacy["badges"].insert(0, {"label": "In Library", "color": "yellow"})
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE release_cache SET payload=:p WHERE guid='badge-lib'"), {"p": json.dumps(legacy)}
+        )
+    hits = await query_release_cache("Public Release", vault_unlocked=False)
+    assert [b["label"] for b in hits[0]["badges"]] == ["1080p"]

@@ -137,6 +137,7 @@ async def _login(*, force: bool = False) -> None:
                 f"{_BASE_URL}/login",
                 headers={**_headers(), "Content-Type": "application/json"},
                 json={"username": settings.OPENSUBTITLES_USERNAME, "password": settings.OPENSUBTITLES_PASSWORD},
+                follow_redirects=False,  # never forward the API key or password to a redirect target
             )
         except httpx.HTTPError as exc:
             raise OpenSubtitlesError("login failed") from exc
@@ -205,7 +206,9 @@ async def search_subtitles(
         return cached[1]
 
     try:
-        resp = await get_search_client().get(f"{_base_url}/subtitles", headers=_headers(), params=params)
+        resp = await get_search_client().get(
+            f"{_base_url}/subtitles", headers=_headers(), params=params, follow_redirects=False
+        )
     except httpx.HTTPError as exc:
         raise OpenSubtitlesError("search failed") from exc
     if resp.status_code != 200:
@@ -242,6 +245,7 @@ async def download_vtt(file_id: int) -> str:
             f"{_base_url}/download",
             headers={**_headers(auth=True), "Content-Type": "application/json"},
             json={"file_id": int(file_id), "sub_format": "srt"},
+            follow_redirects=False,
         )
 
     try:

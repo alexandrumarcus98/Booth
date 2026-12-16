@@ -101,13 +101,18 @@ function PasskeysCard() {
   );
 }
 
-function HistoryCard() {
+function HistoryCard({ vaultUnlocked }: { vaultUnlocked: boolean }) {
   const [items, setItems] = useState<GrabHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // History can include adult grabs while the vault is unlocked. Every lock/unlock change drops what was shown,
+  // aborts the in-flight request and fetches again, so locked sessions never keep (or receive late) adult rows.
   useEffect(() => {
     const controller = new AbortController();
+    setItems([]);
+    setError(null);
+    setLoading(true);
     apiFetch<GrabHistoryItem[]>('/api/grab/history?limit=20', { signal: controller.signal })
       .then((res) => {
         if (!controller.signal.aborted) setItems(res || []);
@@ -119,7 +124,7 @@ function HistoryCard() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [vaultUnlocked]);
 
   return (
     <section className="bp-card ws-account-card" aria-labelledby="account-history">
@@ -197,7 +202,7 @@ export default function AccountView({
             </p>
           </section>
         </div>
-        <HistoryCard />
+        <HistoryCard vaultUnlocked={vaultUnlocked} />
       </div>
 
       {isAdmin ? (

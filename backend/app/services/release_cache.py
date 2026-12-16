@@ -55,8 +55,24 @@ def _json_default(value: Any) -> Any:
     return str(value)
 
 
+_LIBRARY_BADGE_LABEL = "in library"
+
+
+def _is_library_badge(badge: Any) -> bool:
+    label = badge.get("label") if isinstance(badge, dict) else getattr(badge, "label", "")
+    return str(label or "").strip().lower() == _LIBRARY_BADGE_LABEL
+
+
+def _strip_library_badge(item: dict[str, Any]) -> None:
+    """The 'In Library' badge comes from per-request library matching (vault-dependent); never persist or replay it."""
+    badges = item.get("badges")
+    if isinstance(badges, list):
+        item["badges"] = [b for b in badges if not _is_library_badge(b)]
+
+
 def _serialize_payload(item: dict[str, Any]) -> str:
     clean = {k: v for k, v in item.items() if k not in _TRANSIENT_PAYLOAD_KEYS}
+    _strip_library_badge(clean)
     return json.dumps(clean, separators=(",", ":"), default=_json_default)
 
 
@@ -336,6 +352,7 @@ async def query_release_cache(
             item["cached_age_minutes"] = age_min
             for key in _TRANSIENT_PAYLOAD_KEYS - {"cached_seen_at", "cached_age_minutes"}:
                 item.pop(key, None)  # rows stored before these became transient
+            _strip_library_badge(item)
             results.append(item)
             if len(results) >= limit:
                 return results
@@ -459,6 +476,7 @@ async def seed_search_cache_from_release_cache(
             item["cached_age_minutes"] = max(0, int((current_utc - seen_dt).total_seconds() // 60))
             for key in _TRANSIENT_PAYLOAD_KEYS - {"cached_seen_at", "cached_age_minutes"}:
                 item.pop(key, None)
+            _strip_library_badge(item)
             parsed.append(item)
 
         if not parsed:
