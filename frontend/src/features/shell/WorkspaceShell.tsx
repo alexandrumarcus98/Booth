@@ -16,8 +16,6 @@ import { MaintenanceView } from '@/features/maintenance';
 import { AdminView } from '@/features/admin';
 import { TheaterModal } from '@/features/player';
 import {
-  HistoryModal,
-  PasskeysModal,
   SettingsModal,
   VaultModal,
 } from '@/features/vault';
@@ -26,6 +24,7 @@ import { gsap, useGSAP, prefersReducedMotion } from '@/motion/gsap';
 import '@/styles/motion.scss';
 import '@/styles/workspace.scss';
 import ActivityDrawer from './ActivityDrawer';
+import AccountView from '@/features/account/AccountView';
 import { AccountMenu } from './AccountMenu';
 import { BottomTabs, TopBar } from './TopBar';
 import {
@@ -69,8 +68,6 @@ export default function WorkspaceShell({
     : null;
 
   const [vaultModalOpen, setVaultModalOpen] = useState(false);
-  const [passkeysModalOpen, setPasskeysModalOpen] = useState(false);
-  const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [activityDrawerOpen, setActivityDrawerOpen] = useState(false);
   const [activitySeenMs, setActivitySeenMs] = useState<number>(readActivitySeenMs);
   const [settingsModalOpen, setSettingsModalOpen] = useState(initialSettingsOpen);
@@ -90,7 +87,9 @@ export default function WorkspaceShell({
               ? '/maintenance'
               : tab === 'admin'
                 ? '/admin'
-                : '/search';
+                : tab === 'account'
+                  ? '/account'
+                  : '/search';
       void navigate({ to: target });
     },
     [navigate],
@@ -119,7 +118,6 @@ export default function WorkspaceShell({
         });
       }
     }
-    setHistoryModalOpen(false);
     setActivityDrawerOpen(false);
   }, [navigate, theaterWatch]);
 
@@ -236,8 +234,6 @@ export default function WorkspaceShell({
     await dispatch(logoutThunk());
     resetSessionState();
     setVaultModalOpen(false);
-    setPasskeysModalOpen(false);
-    setHistoryModalOpen(false);
     setSettingsModalOpen(false);
     try {
       sessionStorage.removeItem('muuvies_pending_q');
@@ -296,8 +292,6 @@ export default function WorkspaceShell({
       loggingOut={loggingOut}
       onCloseMenu={() => setMenuOpen(false)}
       onOpenVault={() => setVaultModalOpen(true)}
-      onOpenHistory={() => setHistoryModalOpen(true)}
-      onOpenPasskeys={() => setPasskeysModalOpen(true)}
       onOpenSettings={() => setSettingsModalOpen(true)}
       onNavigate={(tab) => handleSelectTab(tab)}
       onLogout={() => void handleLogout()}
@@ -385,6 +379,19 @@ export default function WorkspaceShell({
             />
           )}
 
+          {activeTab === 'account' && (
+            <AccountView
+              username={auth.username}
+              email={auth.email}
+              isAdmin={isAdmin}
+              vaultUnlocked={vaultUnlocked}
+              loggingOut={loggingOut}
+              onOpenVault={() => setVaultModalOpen(true)}
+              onOpenAdmin={() => handleSelectTab('admin')}
+              onLogout={() => void handleLogout()}
+            />
+          )}
+
           {activeTab === 'admin' && isAdmin && (
             <AdminView
               currentUsername={auth.username}
@@ -440,9 +447,7 @@ export default function WorkspaceShell({
         onChanged={handleVaultChanged}
       />
 
-      <PasskeysModal open={passkeysModalOpen} onClose={() => setPasskeysModalOpen(false)} />
 
-      <HistoryModal open={historyModalOpen} onClose={() => setHistoryModalOpen(false)} />
 
       <ActivityDrawer
         open={activityDrawerOpen}

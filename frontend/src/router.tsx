@@ -120,6 +120,13 @@ const libraryRoute = createRoute({
   component: () => <WorkspaceRouteView tab="library" />,
 });
 
+const accountRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/account',
+  validateSearch: validateWatchParams,
+  component: () => <WorkspaceRouteView tab="account" />,
+});
+
 const downloadsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/downloads',
@@ -155,6 +162,7 @@ const routeTree = rootRoute.addChildren([
   resetPasswordRoute,
   searchRoute,
   libraryRoute,
+  accountRoute,
   downloadsRoute,
   maintenanceRoute,
   adminRoute,

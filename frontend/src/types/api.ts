@@ -1,7 +1,7 @@
 import type { components } from './api.gen';
 
 export type ThemeMode = 'dark' | 'light';
-export type WorkspaceTab = 'search' | 'library' | 'downloads' | 'maintenance' | 'admin' | 'settings';
+export type WorkspaceTab = 'search' | 'library' | 'downloads' | 'maintenance' | 'admin' | 'account' | 'settings';
 
 export type AdminUserItem = components['schemas']['AdminUserItem'];
 export type AdminUsersResponse = components['schemas']['AdminUsersResponse'];

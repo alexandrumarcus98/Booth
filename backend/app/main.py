@@ -363,6 +363,12 @@ async def serve_reset_password():
     include_in_schema=False,
 )
 @app.api_route(
+    "/account",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+@app.api_route(
     "/library",
     methods=["GET", "HEAD"],
     response_class=HTMLResponse,
