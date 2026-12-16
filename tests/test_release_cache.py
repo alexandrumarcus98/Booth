@@ -501,3 +501,92 @@ async def test_stream_rechecks_vault_grant_before_emitting_local_event(monkeypat
             local_evt = next(data for name, data in events if name == "local")
             assert local_evt["vault_active"] is True
             assert [r["guid"] for r in local_evt["results"]] == ["exp-safe-1"]
+
+
+@pytest.mark.asyncio
+async def test_vault_derived_library_fields_are_never_persisted_or_replayed():
+    row = _sample_release(guid="lib-1", title="Studio.Public.Title.2024.1080p")
+    row.update({"in_library": True, "library_item_id": "whisparr:9", "library_item_title": "Private Library Title"})
+    await upsert_releases([row], query="Studio Public Title")
+    hits = await query_release_cache("Studio Public Title", vault_unlocked=False)
+    assert [h["guid"] for h in hits] == ["lib-1"]
+    for key in ("in_library", "library_item_id", "library_item_title"):
+        assert key not in hits[0]
+    async with AsyncSessionLocal() as session:
+        stored = (await session.execute(select(ReleaseCache).where(ReleaseCache.guid == "lib-1"))).scalar_one()
+    assert "Private Library Title" not in stored.payload
+
+
+@pytest.mark.asyncio
+async def test_nested_models_round_trip_as_objects_not_strings():
+    from backend.app.schemas import QualityBadge, SearchResultItem
+
+    row = _sample_release(guid="badge-1", title="Badge.Movie.2024.2160p")
+    row["badges"] = [QualityBadge(label="4K", color="green")]
+    await upsert_releases([row], query="Badge Movie")
+    hits = await query_release_cache("Badge Movie", vault_unlocked=False)
+    assert hits[0]["badges"][0]["label"] == "4K"
+    SearchResultItem(**hits[0])  # a later SSE "local" event must validate
+
+
+@pytest.mark.asyncio
+async def test_category_filter_pages_past_newer_rows_of_other_categories():
+    now = utcnow()
+    movies = [_sample_release(guid=f"mov-{i}", title=f"Paging.Test.Movie.{i}.1080p", seeders=10) for i in range(12)]
+    await upsert_releases(movies, query="Paging Test", now=now - timedelta(days=1))
+    show = _sample_release(
+        guid="old-tv", title="Paging.Test.Show.S01E01.1080p", category="TV/HD", category_id=5040, seeders=5
+    )
+    await upsert_releases([show], query="Paging Test", now=now - timedelta(days=2))
+    hits = await query_release_cache("Paging Test", category="TV", vault_unlocked=False, limit=1, now=now)
+    assert [h["guid"] for h in hits] == ["old-tv"]
+
+
+@pytest.mark.asyncio
+async def test_startup_seed_keeps_games_out_of_all():
+    now = utcnow()
+    await upsert_releases(
+        [
+            _sample_release(guid="seed-film", title="Seeded.Cat.Film.2024.1080p"),
+            _sample_release(guid="seed-game", title="Seeded.Cat.Game.Repack", category="PC/Games", category_id=4050),
+        ],
+        query="Seeded Cat",
+        now=now - timedelta(minutes=5),
+    )
+    await seed_search_cache_from_release_cache(now=now)
+    cached, _status = search_cache.get_swr(make_search_cache_key("Seeded Cat", "All", False, deep=False))
+    assert cached is not None
+    assert [r["guid"] for r in cached[0]] == ["seed-film"]
+
+
+@pytest.mark.asyncio
+async def test_query_qualifiers_are_enforced_on_cached_rows():
+    rows = [
+        _sample_release(guid="dune-4k", title="Dune.2021.2160p.UHD.BluRay"),
+        _sample_release(guid="dune-hd", title="Dune.2021.1080p.BluRay"),
+    ]
+    await upsert_releases(rows, query="Dune")
+    hits = await query_release_cache("Dune 2160p", vault_unlocked=False)
+    assert [h["guid"] for h in hits] == ["dune-4k"]
+    assert {h["guid"] for h in await query_release_cache("Dune", vault_unlocked=False)} == {"dune-4k", "dune-hd"}
+
+
+@pytest.mark.asyncio
+async def test_in_library_badge_is_never_persisted_or_replayed():
+    from backend.app.schemas import QualityBadge
+
+    row = _sample_release(guid="badge-lib", title="Public.Release.2024.1080p")
+    row["badges"] = [QualityBadge(label="In Library", color="yellow"), QualityBadge(label="1080p", color="blue")]
+    await upsert_releases([row], query="Public Release")
+    async with AsyncSessionLocal() as session:
+        stored = (await session.execute(select(ReleaseCache).where(ReleaseCache.guid == "badge-lib"))).scalar_one()
+    assert "In Library" not in stored.payload
+    # legacy row written before the fix: still stripped on replay
+    legacy = json.loads(stored.payload)
+    legacy["badges"].insert(0, {"label": "In Library", "color": "yellow"})
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE release_cache SET payload=:p WHERE guid='badge-lib'"), {"p": json.dumps(legacy)}
+        )
+    hits = await query_release_cache("Public Release", vault_unlocked=False)
+    assert [b["label"] for b in hits[0]["badges"]] == ["1080p"]

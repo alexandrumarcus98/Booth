@@ -1,50 +1,42 @@
 # Muuvies Design System (`DESIGN.md`)
 
-Quiet console, warm palette. The signed-in app (and the sign-in page) use the **malex-dashboard console layout**: the same header, sections row, panels, segmented controls, table rows, 13-14px type and 6/8px corners, in muuvies' own three-colour palette (below) instead of the dashboard's greys. Text stays short: icons for theme and the account menu, filters inside the search field, one primary action per row. The signed-out landing page is the one place that goes editorial (the 3D Z-axis corridor hero, a giant italic wordmark, film stills). Everything in `frontend/src/` follows this file.
+Light-first cinema console, indigo / crimson / teal palette. The signed-in app (and the sign-in page) use the **malex-dashboard console layout**: the same header, sections row, panels, segmented controls, table rows, 13-14px type and 6/8px corners, in the Booth palette (below). Text stays short: icons for theme and the account menu, filters inside the search field, one primary action per row. The signed-out landing page is the one place that goes editorial (the 3D Z-axis corridor hero, a giant italic wordmark, film stills). Everything in `frontend/src/` follows this file.
 
 The frontend is React 19 + TypeScript, built by Vite into `backend/static/app/` (build output, never edited by hand). Styles are plain CSS: `frontend/src/styles/tokens.css` (tokens, fonts, `bp-*` components), `frontend/src/styles/motion.css` (loading bar, progress fill), `frontend/src/styles/workspace.css` (header vs. phone layout), `frontend/src/styles/auth.css` (sign-in poster wall and right-docked panel) and `frontend/src/components/corridor/corridor.css` (landing corridor hero, HUD, inspection modal). There is no Tailwind.
 
 ## 1. Tokens
 
-Colors are CSS variables in `tokens.css`. Light values sit on `:root`, dark values on `html.dark`; `App.tsx` toggles the `dark` class and stores the choice in `localStorage` (`theme`, dark by default). Use `var(--bp-*)` in CSS and inline styles. Never hard-code hex values in components.
+Colors are CSS variables in `frontend/src/styles/themes/_light.scss` (on `:root`) and `_dark.scss` (on `html.dark`); `App.tsx` toggles the `dark` class and stores the choice in `localStorage` (`theme`, dark by default). Use `var(--bp-*)` in CSS and inline styles. Never hard-code hex values in components.
 
-**Palette: "Projector booth", three colours per theme.** A warm neutral ground, warm paper ink and one vermilion accent. Every other token is a step of the ground or ink mixed toward the ground (`color-mix`), never a new hue.
+**Palette: Booth (light and dark), from the Stitch / Figma design system.** Lavender-tinted white surfaces in light, indigo-charcoal cinema surfaces in dark, and three accents with fixed jobs:
 
-| Token | Dark | Light | Use |
+| Token | Light | Dark | Use |
 |---|---|---|---|
-| `--bp-canvas` | `#131110` | `#f3efe8` | Page background, input fill |
-| `--bp-surface` | `#1d1a18` | `#e8e2d9` | Cards, modals, mobile tab bar |
-| `--bp-raised` | `#262220` | `#faf7f2` | Rare: suggestion dropdown, the AI-picked row |
-| `--bp-ink` | `#ddd5cc` (13:1) | `#1f1b17` (14.9:1) | Text, the one solid button per screen, current nav item |
-| `--bp-accent` | `#e4572e` vermilion (5.1:1) | `#b23a1c` (5.2:1) | The only colour. Fills (focus ring, current-nav underline, loading bar, vault-open, destructive confirm) and text (errors, AI pick, offline services) |
-| `--bp-muted` | ink 64% (~5.8:1) | ink 70% (~5.9:1) | Secondary text, metadata, labels, inactive nav, connected services |
-| `--bp-field` | ink 46% (~3.6:1) | ink 55% (~3.7:1) | Borders of inputs, selects and outlined buttons |
-| `--bp-line` / `--bp-line-strong` | ink 12% / ink 64% | ink 12% / ink 72% | Hairlines between rows / hover borders only, never at rest |
-| `--bp-scrim` | near-black 78% | ink 72% | Dialog backdrop, dropdown shadow |
+| `--bp-canvas` | `#fcf8ff` | `#121218` | Page background |
+| `--bp-surface` | `#ffffff` | `#191822` | Cards, modals, rows |
+| `--bp-raised` | `#f0ecf9` | `#242330` | Dropdowns, the AI-picked row, inputs |
+| `--bp-ink` / `--bp-muted` | `#1b1b24` / `#464555` | `#f3effc` / `#c0bdd1` | Text, secondary text |
+| `--bp-primary` (+ `--bp-on-primary`, `--bp-primary-tint`) | `#3525cd` | `#8f96ff` | Indigo: primary actions, focus ring, selection, links |
+| `--bp-secondary` / `--bp-accent` | `#ba0035` | `#ff6b8b` text, `#e21e49` fill | Crimson: live playback, AI Pick, vault open, destructive, errors |
+| `--bp-tertiary` (+ `--bp-tertiary-tint`) | `#00524b` | `#34d3c2` | Teal: in library, ready to stream |
+| `--bp-ok` / `--bp-warn` | `#15803d` / `#b45309` | `#4ade80` / `#f59e0b` | Success and warning text, always with words |
+| `--bp-border` / `--bp-field` / `--bp-line` | `#c7c4d8` / `#777587` / `#e4e1ee` | `#363547` / `#918ea3` / `#363547` | Card borders, input borders, row hairlines |
+| `--bp-scrim` | ink 66% | near-black 78% | Dialog backdrop |
 
-`--bp-red`, `--bp-red-text`, `--bp-on-red`, `--bp-ok` and `--bp-warn` are legacy aliases that resolve to the tokens above (`ok` is ink, `warn` is accent); prefer the new names in new code. Status is always stated in words ("Prowlarr offline"), never by colour alone.
+`--bp-red`, `--bp-red-text` and `--bp-on-red` are legacy aliases of the crimson tokens; prefer the new names in new code. Status is always stated in words ("Prowlarr offline"), never by colour alone.
 
-**Contrast (WCAG 2.2 AA):** text 4.5:1 or better, large text, icons, focus rings and field borders 3:1 or better, in both themes. Dark ink is held near 13:1 on purpose: the app is used at night, and 18:1 read as glare. Accent text on `--bp-surface` is only ~4.6:1, so keep it at 13px/600 or larger. Re-check with a contrast calculator when you change a token. Text selection, caret, checkboxes and scrollbars take the palette (`accent-color`, `caret-color`, `::selection`, `scrollbar-color`).
+**Contrast (WCAG 2.2 AA):** text 4.5:1 or better; large text, icons, focus rings and field borders 3:1 or better, in both themes. Re-check with a contrast calculator when you change a token.
 
-**Glare budget:** at most one solid ink fill per screen region. In search that is the Search button, plus Quick grab on the AI-picked row only; every other row action is ghost.
-
-Font stacks are `--f-sans`, `--f-mono` and `--f-serif`. No other colours: no blues, greens or purples. The accent stays under about 5% of a screen. The only gradients are the burn hero's pre-WebGL fill and the dark scrims over the hero and the slider still.
+**Accent budget:** one solid indigo fill per screen region (the Search button, the main grab). Crimson marks live and AI Pick state only; teal marks library state only. Shapes: 8px cards and buttons (`--bp-radius-sm`/`--bp-radius`), 12px featured and modal containers (`--bp-radius-lg`), 16px (`--bp-radius-xl`), pills (`--bp-radius-pill`) for category filters, status badges and the search field.
 
 ## 2. Type
 
-Three self-hosted variable fonts in `backend/static/fonts/`, declared with `@font-face` at the top of `tokens.css`: **Geist**, **Geist Mono** and **Newsreader italic**. Geist is preloaded in `frontend/index.html`.
+Self-hosted in `backend/static/fonts/`, declared in `styles/tokens/_fonts.scss`: **Ubuntu** (400/500/700, display and headings, `--f-display`), **Red Hat Text** (variable, body, `--f-ui`) and **JetBrains Mono** (variable, `--f-mono`, with `tabular-nums`) for technical metadata only: resolution, size, seeders, progress. Geist and Newsreader remain for the signed-out landing (`--f-sans`, `--f-serif`).
 
-- **App UI** (`--f-ui`): the system sans stack, as in malex-dashboard. Body 14px/1.5 with `tabular-nums`; secondary 13px; release metadata 12.5px. Page title `.bp-page-title` 22px/600 (20px on phones), panel and section titles `.bp-section-title` / `.bp-panel-head h2` 15px/600. No display sizes inside the app.
-- **Geist**: the landing corridor only (`--f-sans`, set explicitly in `corridor.css`).
-- **Geist Mono**: only in the burn hero's search and timecode, where it's part of the film look. Everywhere else, figures use Geist with `tabular-nums`.
-- **Newsreader italic**: the accent voice. `.bp-serif` for one word in a heading ("Public-domain *prints.*"), `.bp-slider-note` for the line under a slider title, and the italic half of the burn hero lede.
-
-Rules:
-
-- Sentence case for every label, button and heading ("Active downloads", "Quick grab"). Write it that way in the source; no all-caps strings, no tracked eyebrows, no arrows glued to labels.
-- No eyebrow label above a heading. `.bp-kicker` (13px, muted) is for a label next to a value, never above a title.
-- At most one serif accent per heading. Never put the serif on labels, buttons, metadata or form text.
-- Nothing below 12.5px in the app (release metadata lines); everything else 13px or more.
+- Page title `.bp-page-title` Ubuntu 700 28px (20px on phones); section titles `.bp-section-title` Ubuntu 500 16px; body 14-15px; secondary 13px; `.bp-meta` JetBrains Mono 12px/500.
+- Icons are inline SVG (Lucide).
+- Sentence case for every label, button and heading. No all-caps strings, no tracked eyebrows.
+- Nothing below 12px in the app.
 
 ## 3. Components (`bp-*` classes in `tokens.css`)
 

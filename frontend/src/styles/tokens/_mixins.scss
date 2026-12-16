@@ -1,5 +1,5 @@
 @mixin focus-ring($offset: 2px) {
-  outline: 2px solid var(--bp-ink);
+  outline: 2px solid var(--bp-primary);
   outline-offset: $offset;
 }
 

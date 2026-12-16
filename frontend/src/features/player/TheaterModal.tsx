@@ -4,14 +4,16 @@ import { skipToken } from '@reduxjs/toolkit/query/react';
 import { muuviesApi, useGetSubtitleTracksQuery, useSavePlaybackProgressMutation } from '@/app/api';
 import { useAppDispatch } from '@/app/hooks';
 import type { StreamManifestResponse } from '@/types/api';
-import { useBackdropDismiss, useDialogEnter } from '@/components/ui';
+import { BackIcon, useBackdropDismiss, useDialogEnter } from '@/components/ui';
 import {
   buildShiftedVtt,
+  onlineSubtitleLabel,
   pickSubtitleTrack,
   readSubtitlePref,
   subtitleOptionLabel,
   writeSubtitlePref,
 } from './subtitles';
+import { useOpenSubtitles } from './useOpenSubtitles';
 
 interface HlsTrack {
   id: number;
@@ -55,6 +57,7 @@ export default function TheaterModal({
   // 'off', 'local' (a file picked from disk) or a server track id.
   const [subtitleChoice, setSubtitleChoice] = useState<string>('off');
   const [subtitlePolling, setSubtitlePolling] = useState(0);
+  const [subtitleNotice, setSubtitleNotice] = useState<string | null>(null);
   const autoPickedRef = useRef(false);
 
   const saveProgress = useCallback(
@@ -308,7 +311,16 @@ export default function TheaterModal({
   });
   const subtitleTracks = subtitleList?.tracks ?? [];
   const selectedTrack = subtitleTracks.find((t) => t.id === subtitleChoice);
-  const selectedTrackUrl = selectedTrack?.url ?? null;
+  const online = useOpenSubtitles(
+    itemId,
+    manifest?.title || title,
+    Boolean(manifest?.is_adult),
+    Boolean(itemId && manifest),
+  );
+  const selectedOnline = subtitleChoice.startsWith('os:')
+    ? online.hits.find((h) => `os:${h.file_id}` === subtitleChoice)
+    : undefined;
+  const selectedTrackUrl = selectedTrack?.url ?? selectedOnline?.url ?? null;
   const selectedTrackPartial = Boolean(selectedTrack && selectedTrack.status !== 'ready' && selectedTrack.status !== 'failed');
 
   // Built-in tracks extract in the background: refresh the list until they're done.
@@ -344,8 +356,15 @@ export default function TheaterModal({
     if (!selectedTrackUrl) return;
     let cancelled = false;
     const load = () => {
+      setSubtitleNotice(null);
       fetch(selectedTrackUrl, { credentials: 'same-origin' })
-        .then((res) => (res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`))))
+        .then((res) => {
+          if (res.status === 429) {
+            if (!cancelled) setSubtitleNotice('Online subtitle limit reached, try again tomorrow.');
+            return Promise.reject(new Error('HTTP 429'));
+          }
+          return res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`));
+        })
         .then((text) => {
           if (!cancelled) setSubtitleRaw(text);
         })
@@ -469,6 +488,11 @@ export default function TheaterModal({
       writeSubtitlePref('off');
       return;
     }
+    const hit = value.startsWith('os:') ? online.hits.find((h) => `os:${h.file_id}` === value) : undefined;
+    if (hit) {
+      setSubtitleLabel(onlineSubtitleLabel(hit));
+      return;
+    }
     const track = subtitleTracks.find((t) => t.id === value);
     if (track) {
       setSubtitleLabel(track.label);
@@ -487,28 +511,28 @@ export default function TheaterModal({
   return (
     <div
       ref={backdropRef}
-      className="bp-modal-backdrop"
+      className="bp-theater-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label={`Theater Player: ${manifest?.title || title}`}
       onPointerDown={backdropDismiss.onPointerDown}
       onClick={backdropDismiss.onClick}
     >
-      <div ref={containerRef} className="bp-modal bp-modal-wide">
-        <div className="bp-row">
-          <div>
-            <p className="bp-kicker">4K theater</p>
-            <h2 style={{ margin: '0.2rem 0 0', fontSize: '1.35rem' }}>{manifest?.title || title}</h2>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.45rem' }}>
-              {manifest?.resolution ? <span className="bp-tag">{manifest.resolution}</span> : null}
-              {manifest?.hdr_format ? <span className="bp-tag">{manifest.hdr_format}</span> : null}
-              {usingDirectFallback ? <span className="bp-tag">Direct fallback</span> : null}
-            </div>
-          </div>
+      <div ref={containerRef} className="bp-theater">
+        <header className="bp-theater-bar">
           <button type="button" className="bp-pill bp-pill-ghost" onClick={handleClose}>
-            Close (Esc)
+            <BackIcon />
+            <span>Back</span>
           </button>
-        </div>
+          <div className="bp-theater-title">
+            <h2>{manifest?.title || title}</h2>
+            <p>
+              {[manifest?.resolution, manifest?.hdr_format, usingDirectFallback ? 'Direct fallback' : null]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          </div>
+        </header>
 
         {manifest?.dv_profile_notice ? (
           <div className="bp-alert" style={{ marginTop: '0.9rem' }}>
@@ -566,12 +590,11 @@ export default function TheaterModal({
           </p>
         ) : null}
 
-        <div style={{ marginTop: '1rem', borderRadius: 16, overflow: 'hidden', background: '#000' }}>
+        <div className="bp-theater-stage">
           <video
             ref={videoRef}
             controls
             playsInline
-            style={{ width: '100%', maxHeight: '62vh', display: 'block' }}
             onTimeUpdate={() => void saveProgress(false)}
             onPause={() => void saveProgress(true)}
             onEnded={() => void saveProgress(true)}
@@ -582,7 +605,7 @@ export default function TheaterModal({
           </video>
         </div>
 
-        <div className="bp-row" style={{ marginTop: '1rem' }}>
+        <div className="bp-row bp-theater-controls">
           <div className="bp-nav-actions">
             {audioTracks.length > 1 ? (
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: 13 }}>
@@ -623,8 +646,19 @@ export default function TheaterModal({
                   </option>
                 ))}
                 {subtitleChoice === 'local' ? <option value="local">{subtitleLabel || 'Loaded file'}</option> : null}
+                {online.enabled && online.hits.length > 0 ? (
+                  <optgroup label="Online (OpenSubtitles)">
+                    {online.hits.slice(0, 8).map((hit) => (
+                      <option key={hit.file_id} value={`os:${hit.file_id}`}>
+                        {onlineSubtitleLabel(hit)}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
               </select>
             </label>
+            {online.loading ? <span className="bp-muted">Looking for online subtitles…</span> : null}
+            {subtitleNotice ? <span className="bp-alert">{subtitleNotice}</span> : null}
 
             <label className="bp-pill bp-pill-ghost" style={{ cursor: 'pointer' }}>
               Load .vtt / .srt
@@ -676,7 +710,7 @@ export default function TheaterModal({
           </div>
         </div>
 
-        <p className="bp-muted" style={{ margin: '0.75rem 0 0', fontVariantNumeric: 'tabular-nums', fontSize: 13 }}>
+        <p className="bp-muted bp-theater-keys">
           Shortcuts: Space Play/Pause · ←/→ ±10s · J/L ±30s · M Mute · F Fullscreen · Esc Close
         </p>
       </div>

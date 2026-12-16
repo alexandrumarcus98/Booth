@@ -316,6 +316,14 @@ export function DownloadsView({
         ) : null}
 
         <div className="ws-dl-list">
+          <div className="ws-dl-headrow" aria-hidden="true">
+            <span>Title &amp; release</span>
+            <span>Status</span>
+            <span>Progress</span>
+            <span>Size</span>
+            <span>ETA / speed</span>
+            <span />
+          </div>
           <VirtualWindowList
             items={filteredQueue}
             getItemKey={(item) => item.hash}

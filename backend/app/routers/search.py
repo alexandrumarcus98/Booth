@@ -50,6 +50,7 @@ from backend.app.services.prowlarr import (
     prowlarr_client,
 )
 from backend.app.services.release_cache import query_release_cache, upsert_releases
+from backend.app.services.release_parse import sort_by_resolution_desc
 from backend.app.services.search_scoring import (
     _build_dedup_key,
     _normalize_title,
@@ -58,6 +59,7 @@ from backend.app.services.search_scoring import (
     fuse_deep_search_lists,
     matches_format_filter,
 )
+from backend.app.services.series_groups import group_series
 from backend.app.services.streaming import (
     PREVIEW_TOKEN_TTL_SECONDS,
     create_preview_token,
@@ -282,6 +284,17 @@ async def _fetch_deep_search_lists(
     return collected
 
 
+def _is_games_category(category: str) -> bool:
+    return (category or "").strip().lower() in {"games", "game", "pc games"}
+
+
+async def _library_lookup(query: str, category: str, vault_unlocked: bool) -> list[dict[str, Any]]:
+    """Library mirror hits; the *arr mirror only holds movies and series, so Games skips it."""
+    if _is_games_category(category):
+        return []
+    return await query_library_fts(query_terms=query, vault_unlocked=vault_unlocked)
+
+
 async def _execute_live_search(
     query: str,
     category: str,
@@ -294,7 +307,7 @@ async def _execute_live_search(
 ) -> tuple[list[dict[str, Any]], SmartRankingSummary | None]:
     """Run Prowlarr lookup (cached) + FTS5 mirror + WSM/RRF deduplication + heuristic scoring."""
     history_coro = _load_grab_history(vault_unlocked=vault_unlocked, db=db)
-    mirror_coro = query_library_fts(query_terms=query, vault_unlocked=vault_unlocked)
+    mirror_coro = _library_lookup(query, category, vault_unlocked)
 
     deep_tok = _search_deep_var.set(deep)
     meta_tok = _search_meta_var.set(meta_sink)
@@ -501,7 +514,7 @@ async def stream_search_results(
         started_mono = time.monotonic()
 
         library_matches, history_res, persistent_hits = await asyncio.gather(
-            query_library_fts(query_terms=q, vault_unlocked=vault_unlocked),
+            _library_lookup(q, effective_category, vault_unlocked),
             _load_grab_history(vault_unlocked=vault_unlocked, db=None),
             query_release_cache(
                 query=q,
@@ -953,6 +966,8 @@ async def perform_search(
         sorted_items.sort(key=lambda r: r.get("size", 0))
     elif sort_by == "newest":
         sorted_items.sort(key=lambda r: r.get("publish_date") or "", reverse=True)
+    elif sort_by == "resolution_desc":
+        sort_by_resolution_desc(sorted_items)
     else:  # "smart" (default)
         sorted_items.sort(
             key=lambda r: (
@@ -994,6 +1009,12 @@ async def perform_search(
         for r in paged_slice
     ]
 
+    series_groups = []
+    if payload.category.strip().lower() in {"all", "tv", "tv shows", "shows", "series"}:
+        series_groups = group_series(
+            [SearchResultItem(**r) for r in sorted_items if not r.get("is_adult") and not is_adult_item(r)]
+        )
+
     duration_ms = max(0, int((time.monotonic() - started_mono) * 1000))
     return SearchResponse(
         query=payload.query,
@@ -1005,6 +1026,7 @@ async def perform_search(
         total_pages=total_pages,
         total_found=total_found,
         results=result_items,
+        series_groups=series_groups,
         ai_ranking=visible_ai_summary,
         vault_active=not vault_unlocked,
         deep_active=payload.deep,
