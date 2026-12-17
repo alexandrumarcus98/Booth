@@ -624,6 +624,14 @@
 
 /* Reduced-motion static gallery fallback */
 .cr-reduced-shell {
+  --cr-bg: #09090b;
+  --cr-ink: #f2f0eb;
+  --cr-stone: #88857e;
+  --cr-line: rgba(255, 255, 255, 0.1);
+  --cr-line-strong: rgba(255, 255, 255, 0.28);
+  --cr-accent: #e5482e;
+  font-family: var(--f-sans);
+
   background: var(--cr-bg);
   color: var(--cr-ink);
   min-height: 100vh;
