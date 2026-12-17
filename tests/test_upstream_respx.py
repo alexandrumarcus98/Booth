@@ -177,3 +177,33 @@ async def test_tmdb_respx_timeout_307_and_401(monkeypatch):
     with respx.mock(assert_all_called=False) as mock:
         mock.get("https://api.themoviedb.org/3/search/movie").mock(return_value=httpx.Response(401))
         assert await tmdb_mod.lookup_media_preview("Dune 2021", category="movies") is None
+
+
+@pytest.mark.asyncio
+async def test_arr_library_maps_tmdb_poster_to_same_origin_proxy(monkeypatch):
+    monkeypatch.setattr(settings, "RADARR_URL", "http://radarr.test:7878")
+    monkeypatch.setattr(settings, "RADARR_API_KEY", "test-radarr-key")
+    movies = [
+        {
+            "id": 7,
+            "title": "Scary Movie",
+            "cleanTitle": "scarymovie",
+            "year": 2000,
+            "hasFile": True,
+            "images": [
+                {"coverType": "fanart", "remoteUrl": "https://image.tmdb.org/t/p/original/fan123.jpg"},
+                {"coverType": "poster", "remoteUrl": "https://image.tmdb.org/t/p/original/abc_DEF-1.jpg"},
+            ],
+        },
+        {
+            "id": 8,
+            "title": "Other",
+            "images": [{"coverType": "poster", "remoteUrl": "https://evil.example/p.jpg"}],
+        },
+    ]
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("http://radarr.test:7878/api/v3/movie").mock(return_value=httpx.Response(200, json=movies))
+        ok, items = await arr_mod.radarr_client.fetch_library_titles_with_status()
+    assert ok is True
+    assert items[0]["poster_url"] == "/api/media/preview/img/abc_DEF-1.jpg?size=w342"
+    assert items[1]["poster_url"] is None
