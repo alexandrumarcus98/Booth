@@ -121,19 +121,28 @@ export function SubtitleFinder({ title, year, mediaType }: SubtitleFinderProps) 
                     {h.hearing_impaired ? ' · SDH' : ''}
                     {h.ai_translated ? ' · AI' : ''}
                   </span>
-                  <a
-                    className="bp-pill bp-pill-ghost"
-                    href={h.url}
-                    download={`${title}.${lang}.vtt`}
-                  >
-                    Download .vtt
-                  </a>
+                  <span className="ws-subfind-actions">
+                    <a
+                      className="bp-pill bp-pill-ghost"
+                      href={h.url.replace('.vtt?', '.srt?')}
+                      download={`${title}.${h.language || lang}.srt`}
+                    >
+                      .srt
+                    </a>
+                    <a
+                      className="bp-pill bp-pill-ghost"
+                      href={h.url}
+                      download={`${title}.${h.language || lang}.vtt`}
+                    >
+                      .vtt
+                    </a>
+                  </span>
                 </li>
               ))}
             </ul>
           )}
           <p className="bp-muted ws-subfind-note">
-            Downloads are limited per day; searching is not.
+            Downloads count toward a daily limit (.srt and .vtt of the same file count once); searching does not.
           </p>
         </div>
       )}

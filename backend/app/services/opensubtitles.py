@@ -79,6 +79,7 @@ def reset_state() -> None:
     _quota_until = 0.0
     _login_lock = None
     _search_cache.clear()
+    _srt_cache.clear()
 
 
 _FILE_TOKEN_TTL_SECONDS = 4 * 3600
@@ -225,7 +226,29 @@ async def search_subtitles(
     return hits
 
 
+_SRT_CACHE_MAX = 32
+_SRT_CACHE_TTL_SECONDS = 3600.0
+_srt_cache: dict[int, tuple[float, str]] = {}
+
+
 async def download_vtt(file_id: int) -> str:
+    return srt_to_vtt(await download_srt(file_id))
+
+
+async def download_srt(file_id: int) -> str:
+    """Decoded SRT text for a file id. Cached briefly so fetching both formats costs one upstream download."""
+    now = time.monotonic()
+    cached = _srt_cache.get(int(file_id))
+    if cached and now - cached[0] < _SRT_CACHE_TTL_SECONDS:
+        return cached[1]
+    text = await _download_srt_upstream(file_id)
+    if len(_srt_cache) >= _SRT_CACHE_MAX:
+        _srt_cache.pop(next(iter(_srt_cache)))
+    _srt_cache[int(file_id)] = (now, text)
+    return text
+
+
+async def _download_srt_upstream(file_id: int) -> str:
     global _remaining, _quota_until
     _require_configured()
     now = time.time()
@@ -268,7 +291,7 @@ async def download_vtt(file_id: int) -> str:
     if isinstance(data.get("remaining"), int):
         _remaining = data["remaining"]
     content = await _fetch_subtitle_file(link)
-    return srt_to_vtt(_decode_subtitle(content, None))
+    return _decode_subtitle(content, None)
 
 
 async def _fetch_subtitle_file(link: str) -> bytes:
