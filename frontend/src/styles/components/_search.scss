@@ -877,4 +877,70 @@
       }
     }
   }
+
+  .ws-subfind {
+    margin-top: 10px;
+  }
+
+  .ws-subfind-panel {
+    margin-top: 10px;
+    padding: 12px;
+    border: 1px solid var(--bp-border);
+    border-radius: var(--bp-radius-sm);
+    background: var(--bp-raised);
+  }
+
+  .ws-subfind-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 8px;
+
+    label {
+      display: grid;
+      gap: 4px;
+      font-size: 0.8125rem;
+    }
+
+    select,
+    input {
+      min-height: 36px;
+      padding: 0 10px;
+      border: 1px solid var(--bp-border);
+      border-radius: var(--bp-radius-sm);
+      background: var(--bp-surface);
+      color: var(--bp-ink);
+    }
+
+    input {
+      width: 72px;
+    }
+  }
+
+  .ws-subfind-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+
+    li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+  }
+
+  .ws-subfind-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ws-subfind-note {
+    margin: 8px 0 0;
+    font-size: 0.75rem;
+  }
 }
