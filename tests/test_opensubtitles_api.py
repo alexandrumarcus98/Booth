@@ -158,3 +158,37 @@ async def test_search_upstream_error_mapping(client):
 async def test_search_needs_item_and_query(client):
     assert (await client.get("/api/subtitles/search")).status_code == 422
     assert (await client.get("/api/subtitles/search", params={"q": "severance"})).status_code == 422
+
+
+TMDB_PREVIEW = "backend.app.routers.opensubtitles.lookup_media_preview"
+SEARCH = "backend.app.routers.opensubtitles.osub.search_subtitles"
+
+
+@pytest.mark.asyncio
+async def test_search_prefix_uses_tmdb_verified_movie(client):
+    preview = AsyncMock(return_value={"title": "Scary Movie", "tmdb_id": 4247, "media_type": "movie"})
+    with patch(TMDB_PREVIEW, new=preview), patch(SEARCH, new=AsyncMock(return_value=[HIT])) as m:
+        res = await client.get(
+            "/api/subtitles/search", params={"item_id": "search:Scary Movie", "q": "Scary Movie", "year": 2000}
+        )
+    assert res.status_code == 200
+    assert res.json()["hits"][0]["file_id"] == 777
+    assert m.await_args.kwargs["tmdb_id"] == 4247
+
+
+@pytest.mark.asyncio
+async def test_search_prefix_refuses_unresolved_adult_and_mismatched_titles(client):
+    with patch(SEARCH, new=AsyncMock(return_value=[HIT])) as m:
+        with patch(TMDB_PREVIEW, new=AsyncMock(return_value=None)):
+            res = await client.get("/api/subtitles/search", params={"item_id": "search:Nope", "q": "Nope"})
+            assert res.status_code == 404
+        with patch(TMDB_PREVIEW, new=AsyncMock(return_value={"title": "Frozen", "tmdb_id": 1, "media_type": "movie"})):
+            res = await client.get(
+                "/api/subtitles/search", params={"item_id": "search:Scary Movie", "q": "Scary Movie"}
+            )
+            assert res.status_code == 404
+        with patch(TMDB_PREVIEW, new=AsyncMock()) as preview:
+            res = await client.get("/api/subtitles/search", params={"item_id": "search:xxx porn", "q": "xxx porn"})
+            assert res.status_code == 404
+            preview.assert_not_awaited()
+    m.assert_not_awaited()

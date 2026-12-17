@@ -6,6 +6,7 @@ import { HoverPreviewCard } from './HoverPreviewCard';
 import { PreviewLightbox } from './PreviewLightbox';
 import { ReleaseDetailModal } from './ReleaseDetailModal';
 import { ResultRow } from './ResultRow';
+import { SubtitleFinder } from './SubtitleFinder';
 import { SeriesGroupCard } from './SeriesGroupCard';
 import { groupSeries } from './seriesGroups';
 import { SearchFilters } from './SearchFilters';
@@ -276,6 +277,11 @@ export default function SearchView({
                   {qMedia.overview && (
                     <p className="ws-media-overview">{qMedia.overview}</p>
                   )}
+                  <SubtitleFinder
+                    title={qMedia.title}
+                    year={qMedia.year ? Number(qMedia.year) : null}
+                    mediaType={qMedia.media_type}
+                  />
                 </div>
               </div>
               {qMedia.frames.length > 0 && (
