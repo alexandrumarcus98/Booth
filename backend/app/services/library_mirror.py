@@ -18,6 +18,7 @@ from backend.app.services.arr_client import (
     whisparr_client,
 )
 from backend.app.services.search_scoring import _normalize_title
+from backend.app.services.tmdb import lookup_show_poster
 
 logger = logging.getLogger("muuvies.library_mirror")
 
@@ -217,6 +218,37 @@ async def update_library_item_file_path(service: str, external_id: int, file_pat
         )
 
 
+_MAX_SHOW_POSTER_LOOKUPS = 20
+
+
+async def _fill_show_posters(items: list[dict[str, Any]]) -> None:
+    """Give Sonarr shows a same-origin TMDB poster URL.
+
+    Sonarr images point at TVDB, so resolve posters through TMDB by title. Posters found on
+    earlier syncs are reused from the mirror; at most a few new lookups run per sync.
+    """
+    missing = [it for it in items if not it.get("poster_url") and it.get("id") is not None]
+    if not missing:
+        return
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text("SELECT external_id, poster_url FROM library_items WHERE service = 'sonarr' AND poster_url != ''")
+        )
+        known = {int(r[0]): str(r[1]) for r in rows}
+    lookups = 0
+    for it in missing:
+        cached = known.get(int(it["id"]))
+        if cached:
+            it["poster_url"] = cached
+            continue
+        if lookups >= _MAX_SHOW_POSTER_LOOKUPS:
+            break
+        lookups += 1
+        filename = await lookup_show_poster(str(it.get("title") or ""), int(it.get("year") or 0) or None)
+        if filename:
+            it["poster_url"] = f"/api/media/preview/img/{filename}?size=w342"
+
+
 async def sync_library_mirror() -> dict[str, int]:
     """Fetch Radarr, Sonarr, and Whisparr libraries concurrently and mirror them into SQLite."""
     await ensure_library_mirror_schema()
@@ -232,6 +264,8 @@ async def sync_library_mirror() -> dict[str, int]:
             if isinstance(res, tuple):
                 ok, items = res
                 if ok:
+                    if svc_name == "sonarr":
+                        await _fill_show_posters(items)
                     counts[svc_name] = await replace_service_library_items(svc_name, items)
         return counts
 

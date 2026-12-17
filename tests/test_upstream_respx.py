@@ -207,3 +207,36 @@ async def test_arr_library_maps_tmdb_poster_to_same_origin_proxy(monkeypatch):
     assert ok is True
     assert items[0]["poster_url"] == "/api/media/preview/img/abc_DEF-1.jpg?size=w342"
     assert items[1]["poster_url"] is None
+
+
+@pytest.mark.asyncio
+async def test_sonarr_show_posters_resolved_via_tmdb_and_reused(monkeypatch):
+    from backend.app.services import library_mirror as lm
+
+    calls: list[str] = []
+
+    async def fake_lookup(title: str, year: int | None = None):
+        calls.append(title)
+        return {"Severance": "sev123.jpg"}.get(title)
+
+    monkeypatch.setattr(lm, "lookup_show_poster", fake_lookup)
+    await lm.replace_service_library_items("sonarr", [])
+
+    items = [
+        {"id": 1, "title": "Severance", "year": 2022, "poster_url": None},
+        {"id": 2, "title": "Unknown Show", "year": 2020, "poster_url": None},
+        {"id": 3, "title": "Has One", "year": 2019, "poster_url": "/api/media/preview/img/x.jpg?size=w342"},
+    ]
+    await lm._fill_show_posters(items)
+    assert items[0]["poster_url"] == "/api/media/preview/img/sev123.jpg?size=w342"
+    assert items[1]["poster_url"] is None
+    assert items[2]["poster_url"].endswith("x.jpg?size=w342")
+    assert calls == ["Severance", "Unknown Show"]
+
+    await lm.replace_service_library_items("sonarr", items)
+    calls.clear()
+    again = [{"id": 1, "title": "Severance", "year": 2022, "poster_url": None}]
+    await lm._fill_show_posters(again)
+    assert again[0]["poster_url"].endswith("sev123.jpg?size=w342")
+    assert calls == []
+    await lm.replace_service_library_items("sonarr", [])
