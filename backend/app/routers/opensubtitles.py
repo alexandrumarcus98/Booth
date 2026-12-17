@@ -137,3 +137,28 @@ async def get_subtitle_file(file_id: int, t: str = Query("", max_length=120)):
         media_type="text/vtt; charset=utf-8",
         headers={"Cache-Control": "private, max-age=3600"},
     )
+
+
+@router.get("/file/{file_id}.srt")
+async def get_subtitle_file_srt(file_id: int, t: str = Query("", max_length=120)):
+    if file_id < 1 or not osub.verify_file(file_id, t):
+        raise _not_found()
+    try:
+        srt = await osub.download_srt(file_id)
+    except osub.OpenSubtitlesDisabled as exc:
+        raise _not_found() from exc
+    except osub.OpenSubtitlesQuota as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Subtitle download limit reached"
+        ) from exc
+    except osub.OpenSubtitlesError as exc:
+        logger.warning("OpenSubtitles download failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Subtitle unavailable") from exc
+    return Response(
+        content=srt,
+        media_type="application/x-subrip; charset=utf-8",
+        headers={
+            "Cache-Control": "private, max-age=3600",
+            "Content-Disposition": f'attachment; filename="subtitle-{file_id}.srt"',
+        },
+    )

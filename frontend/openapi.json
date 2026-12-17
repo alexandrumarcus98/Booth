@@ -5250,6 +5250,57 @@
         ]
       }
     },
+    "/api/subtitles/file/{file_id}.srt": {
+      "get": {
+        "operationId": "get_subtitle_file_srt",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "t",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 120,
+              "title": "T",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Subtitle File Srt",
+        "tags": [
+          "Subtitles"
+        ]
+      }
+    },
     "/api/subtitles/file/{file_id}.vtt": {
       "get": {
         "operationId": "get_subtitle_file",

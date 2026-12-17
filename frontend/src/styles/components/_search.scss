@@ -932,6 +932,12 @@
     }
   }
 
+  .ws-subfind-actions {
+    display: flex;
+    flex: none;
+    gap: 8px;
+  }
+
   .ws-subfind-name {
     min-width: 0;
     overflow: hidden;

@@ -192,3 +192,15 @@ async def test_search_prefix_refuses_unresolved_adult_and_mismatched_titles(clie
             assert res.status_code == 404
             preview.assert_not_awaited()
     m.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_srt_route_needs_token_and_serves_attachment(client):
+    with patch("backend.app.routers.opensubtitles.osub.download_srt", new=AsyncMock(return_value="1\n")) as dl:
+        forged = await client.get("/api/subtitles/file/777.srt", params={"t": "9999999999.deadbeef"})
+        ok = await client.get("/api/subtitles/file/777.srt", params={"t": _tok()})
+    assert forged.status_code == 404
+    assert ok.status_code == 200
+    assert ok.headers["content-type"].startswith("application/x-subrip")
+    assert "attachment" in ok.headers["content-disposition"]
+    dl.assert_awaited_once()

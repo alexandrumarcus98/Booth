@@ -212,3 +212,23 @@ async def test_credentialed_calls_never_follow_redirects(status):
     with pytest.raises(osub.OpenSubtitlesError):
         await osub.download_vtt(1)
     assert not other.called  # neither Api-Key nor the password body reached the redirect target
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_srt_and_vtt_share_one_upstream_download():
+    respx.post(f"{BASE}/login").mock(
+        return_value=httpx.Response(200, json={"token": "tok", "user": {"allowed_downloads": 5}})
+    )
+    dl = respx.post(f"{BASE}/download").mock(
+        return_value=httpx.Response(200, json={"link": "https://dl.example/sub.srt", "remaining": 4})
+    )
+    respx.get("https://dl.example/sub.srt").mock(
+        return_value=httpx.Response(200, content=b"1\n00:00:01,000 --> 00:00:02,000\nHello\n")
+    )
+    with SAFE:
+        srt = await osub.download_srt(901)
+        vtt = await osub.download_vtt(901)
+    assert srt.startswith("1\n00:00:01,000 --> 00:00:02,000")
+    assert vtt.startswith("WEBVTT")
+    assert dl.call_count == 1
