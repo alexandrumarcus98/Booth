@@ -118,6 +118,8 @@ async def ensure_library_mirror_schema(force: bool = False) -> None:
             await conn.execute(text("ALTER TABLE library_items ADD COLUMN file_path TEXT DEFAULT ''"))
         if "size_bytes" not in cols:
             await conn.execute(text("ALTER TABLE library_items ADD COLUMN size_bytes BIGINT DEFAULT 0"))
+        if "poster_url" not in cols:
+            await conn.execute(text("ALTER TABLE library_items ADD COLUMN poster_url TEXT DEFAULT ''"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_library_items_service ON library_items (service)"))
         await conn.execute(
             text(
@@ -172,6 +174,7 @@ async def replace_service_library_items(service: str, items: list[dict[str, Any]
                 "monitored": 1 if it.get("monitored", True) else 0,
                 "file_path": str(it.get("file_path") or ""),
                 "size_bytes": int(size_val or 0),
+                "poster_url": str(it.get("poster_url") or ""),
                 "updated_at": now,
             }
         )
@@ -184,10 +187,10 @@ async def replace_service_library_items(service: str, items: list[dict[str, Any]
                     """
                     INSERT OR REPLACE INTO library_items
                         (service, external_id, title, clean_title, year, has_file,
-                         monitored, file_path, size_bytes, updated_at)
+                         monitored, file_path, size_bytes, poster_url, updated_at)
                     VALUES
                         (:service, :external_id, :title, :clean_title, :year, :has_file,
-                         :monitored, :file_path, :size_bytes, :updated_at)
+                         :monitored, :file_path, :size_bytes, :poster_url, :updated_at)
                     """
                 ),
                 rows,
@@ -314,7 +317,7 @@ async def get_library_overview_from_mirror(
     allowed_services = ["radarr", "sonarr", "whisparr"] if vault_unlocked else ["radarr", "sonarr"]
     mirror_sql = text(
         """
-        SELECT service, external_id, title, clean_title, year, has_file, monitored
+        SELECT service, external_id, title, clean_title, year, has_file, monitored, poster_url
         FROM library_items
         WHERE service IN :services
         ORDER BY title ASC
@@ -337,7 +340,7 @@ async def get_library_overview_from_mirror(
     shows: list[dict[str, Any]] = []
     adult: list[dict[str, Any]] = []
 
-    for svc, ext_id, title, clean_title, year, has_file, monitored in rows:
+    for svc, ext_id, title, clean_title, year, has_file, monitored, poster_url in rows:
         item = {
             "id": ext_id,
             "title": title,
@@ -345,6 +348,7 @@ async def get_library_overview_from_mirror(
             "year": year,
             "has_file": bool(has_file),
             "monitored": bool(monitored),
+            "poster_url": poster_url or None,
         }
         if svc == "radarr":
             movies.append(item)

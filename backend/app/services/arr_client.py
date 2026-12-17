@@ -83,6 +83,28 @@ def _build_lookup_candidates(
     return list(dict.fromkeys(candidates)), extracted_year
 
 
+_TMDB_POSTER_RE = re.compile(
+    r"^https://image\.tmdb\.org/t/p/[^/]+/([A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp))$", re.IGNORECASE
+)
+
+
+def tmdb_poster_proxy_url(images: Any) -> str | None:
+    """Map an *arr ``images`` list to the same-origin TMDB poster proxy URL, or None.
+
+    Radarr reports poster ``remoteUrl`` values on image.tmdb.org; the browser loads
+    them through ``/api/media/preview/img`` so no third-party host is contacted.
+    """
+    if not isinstance(images, list):
+        return None
+    for img in images:
+        if not isinstance(img, dict) or str(img.get("coverType") or "").lower() != "poster":
+            continue
+        match = _TMDB_POSTER_RE.match(str(img.get("remoteUrl") or "").strip())
+        if match:
+            return f"/api/media/preview/img/{match.group(1)}?size=w342"
+    return None
+
+
 class ArrClient:
     def __init__(
         self,
@@ -251,6 +273,9 @@ class ArrClient:
                             "monitored": it.get("monitored", True),
                             "file_path": file_path,
                             "size_bytes": size_bytes,
+                            "poster_url": (
+                                None if self.name.lower() == "whisparr" else tmdb_poster_proxy_url(it.get("images"))
+                            ),
                         }
                     )
                 return True, results

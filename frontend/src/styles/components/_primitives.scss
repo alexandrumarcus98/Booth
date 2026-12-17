@@ -47,7 +47,7 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    border-radius: var(--bp-radius-pill);
+    border-radius: var(--bp-radius-sm);
     padding: 6px 16px;
     min-height: 34px;
     font: 500 13px/1.3 var(--f-ui);
@@ -113,7 +113,7 @@
     height: 36px;
     padding: 0;
     border: 1px solid var(--bp-border-strong);
-    border-radius: var(--bp-radius-pill);
+    border-radius: var(--bp-radius-sm);
     background: var(--bp-raised);
     color: var(--bp-muted);
     cursor: pointer;
