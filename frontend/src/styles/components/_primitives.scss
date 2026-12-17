@@ -72,11 +72,11 @@
 
   .bp-pill-ghost {
     color: var(--bp-ink);
-    background: transparent;
+    background: var(--bp-raised);
     border: 1px solid var(--bp-border-strong);
 
     &:hover:not(:disabled) {
-      background: var(--bp-row-hover);
+      background: color-mix(in srgb, var(--bp-raised) 92%, var(--bp-primary));
       border-color: var(--bp-field);
     }
   }
@@ -114,7 +114,7 @@
     padding: 0;
     border: 1px solid var(--bp-border-strong);
     border-radius: var(--bp-radius-pill);
-    background: transparent;
+    background: var(--bp-raised);
     color: var(--bp-muted);
     cursor: pointer;
     list-style: none;
@@ -123,7 +123,7 @@
     &[aria-expanded='true'],
     &[aria-pressed='true'] {
       color: var(--bp-ink);
-      background: var(--bp-row-hover);
+      background: color-mix(in srgb, var(--bp-raised) 92%, var(--bp-primary));
     }
 
     &::-webkit-details-marker {
