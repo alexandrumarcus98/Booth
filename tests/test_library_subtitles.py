@@ -129,3 +129,35 @@ async def test_non_admin_daily_limit(client, monkeypatch):
     assert ok.status_code == 200
     assert limited.status_code == 429
     assert dl.await_count == 1
+
+
+def test_title_filter_and_episode_parsing():
+    assert store.title_in_release("Dexter: Resurrection", "Dexter.Resurrection.S01E01.1080p")
+    assert not store.title_in_release("Dexter: Resurrection", "Resurrection.Road.2025.1080p.AMZN")
+    assert not store.title_in_release("Shrek 2", "Shrek.2001.1080p")  # sequel digit must match
+    assert store.title_in_release("Shrek 2", "Shrek.2.2004.1080p")
+    assert store.episode_from_name("Dexter.Resurrection.S02E01.1080p.mkv") == (2, 1)
+    assert store.episode_from_name("Shrek.2.2004.mkv") is None
+
+
+@pytest.mark.asyncio
+async def test_show_search_uses_file_episode_and_hides_unrelated(client):
+    hits = [_hit(1, "Resurrection.Road.2025.1080p.AMZN"), _hit(2, "Dexter.Resurrection.S02E01.1080p")]
+    item = AsyncMock(
+        return_value={
+            "id": "sonarr:3",
+            "title": "Dexter: Resurrection",
+            "is_adult": False,
+            "file_path": "/tv/Dexter.Resurrection.S02E01.1080p.mkv",
+        }
+    )
+    search = AsyncMock(return_value=hits)
+    with patch(RESOLVE, item), patch("backend.app.routers.opensubtitles.osub.search_subtitles", search):
+        res = await client.get("/api/subtitles/library/sonarr:3")
+        loose = await client.get("/api/subtitles/library/sonarr:3", params={"loose": "true"})
+    data = res.json()
+    kwargs = search.await_args_list[0].kwargs
+    assert (kwargs["season"], kwargs["episode"], kwargs["kind"]) == (2, 1, "episode")
+    assert (data["season"], data["episode"]) == (2, 1)
+    assert [h["file_id"] for h in data["hits"]] == [2] and data["hidden"] == 1
+    assert {h["file_id"] for h in loose.json()["hits"]} == {1, 2}

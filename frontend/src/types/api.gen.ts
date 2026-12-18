@@ -1598,11 +1598,18 @@ export interface components {
             daily_left?: number | null;
             /** Enabled */
             enabled: boolean;
+            /** Episode */
+            episode?: number | null;
             /**
              * File Name
              * @default
              */
             file_name: string;
+            /**
+             * Hidden
+             * @default 0
+             */
+            hidden: number;
             /** Hits */
             hits?: components["schemas"]["LibrarySubtitleOut"][];
             /**
@@ -1612,6 +1619,8 @@ export interface components {
             online_error: boolean;
             /** Saved */
             saved?: components["schemas"]["LibrarySubtitleOut"][];
+            /** Season */
+            season?: number | null;
         };
         /** LoginRequest */
         LoginRequest: {
@@ -4045,6 +4054,7 @@ export interface operations {
                 episode?: number | null;
                 year?: number | null;
                 lang?: string;
+                loose?: boolean;
             };
             header?: never;
             path: {

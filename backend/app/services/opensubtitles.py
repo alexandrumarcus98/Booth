@@ -185,9 +185,12 @@ async def search_subtitles(
     episode: int | None,
     languages: str,
     year: int | None = None,
+    kind: str | None = None,
 ) -> list[SubtitleHit]:
     _require_configured()
     params: dict[str, str] = {"languages": languages.strip().lower()}
+    if kind in ("movie", "episode"):
+        params["type"] = kind
     if tmdb_id:
         params["tmdb_id"] = str(tmdb_id)
     elif query:
