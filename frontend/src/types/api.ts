@@ -12,6 +12,8 @@ export type AdminAuditResponse = components['schemas']['AdminAuditResponse'];
 export type AuthConfigResponse = components['schemas']['AuthConfigResponse'];
 export type SubtitleTrack = components['schemas']['SubtitleTrack'];
 export type OnlineSubtitleHit = components['schemas']['SubtitleHitOut'];
+export type LibrarySubtitle = components['schemas']['LibrarySubtitleOut'];
+export type LibrarySubtitlesResponse = components['schemas']['LibrarySubtitlesResponse'];
 export type SubtitleListResponse = components['schemas']['SubtitleListResponse'];
 export type PasskeyItem = components['schemas']['PasskeyInfo'];
 

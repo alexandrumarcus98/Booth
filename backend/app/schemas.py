@@ -210,6 +210,36 @@ class SubtitleSearchResponse(BaseModel):
     hits: list[SubtitleHitOut] = Field(default_factory=list)
 
 
+class LibrarySubtitleOut(BaseModel):
+    file_id: int
+    language: str
+    release: str
+    fps: float | None = None
+    match: int = 0
+    saved: bool = False
+    # Present only for online hits that are not saved yet (needed to save them).
+    token: str | None = None
+    srt_url: str | None = None
+    vtt_url: str | None = None
+
+
+class LibrarySubtitlesResponse(BaseModel):
+    enabled: bool
+    file_name: str = ""
+    saved: list[LibrarySubtitleOut] = Field(default_factory=list)
+    hits: list[LibrarySubtitleOut] = Field(default_factory=list)
+    online_error: bool = False
+    daily_left: int | None = None
+
+
+class LibrarySubtitleSaveIn(BaseModel):
+    file_id: int = Field(ge=1)
+    token: str = Field(max_length=120)
+    language: str = Field(default="", max_length=20)
+    release: str = Field(default="", max_length=300)
+    fps: float | None = None
+
+
 class AdultPreviewImage(BaseModel):
     id: str
     role: str

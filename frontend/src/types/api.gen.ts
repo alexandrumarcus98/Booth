@@ -913,6 +913,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/subtitles/library/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Library Subtitles */
+        get: operations["library_subtitles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/subtitles/library/{item_id}/file/{file_id}.srt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Library Subtitle Srt */
+        get: operations["library_subtitle_srt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/subtitles/library/{item_id}/file/{file_id}.vtt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Library Subtitle Vtt */
+        get: operations["library_subtitle_vtt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/subtitles/library/{item_id}/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save Library Subtitle */
+        post: operations["save_library_subtitle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/subtitles/search": {
         parameters: {
             query?: never;
@@ -1477,6 +1545,73 @@ export interface components {
             total_shows: number;
         } & {
             [key: string]: unknown;
+        };
+        /** LibrarySubtitleOut */
+        LibrarySubtitleOut: {
+            /** File Id */
+            file_id: number;
+            /** Fps */
+            fps?: number | null;
+            /** Language */
+            language: string;
+            /**
+             * Match
+             * @default 0
+             */
+            match: number;
+            /** Release */
+            release: string;
+            /**
+             * Saved
+             * @default false
+             */
+            saved: boolean;
+            /** Srt Url */
+            srt_url?: string | null;
+            /** Token */
+            token?: string | null;
+            /** Vtt Url */
+            vtt_url?: string | null;
+        };
+        /** LibrarySubtitleSaveIn */
+        LibrarySubtitleSaveIn: {
+            /** File Id */
+            file_id: number;
+            /** Fps */
+            fps?: number | null;
+            /**
+             * Language
+             * @default
+             */
+            language: string;
+            /**
+             * Release
+             * @default
+             */
+            release: string;
+            /** Token */
+            token: string;
+        };
+        /** LibrarySubtitlesResponse */
+        LibrarySubtitlesResponse: {
+            /** Daily Left */
+            daily_left?: number | null;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * File Name
+             * @default
+             */
+            file_name: string;
+            /** Hits */
+            hits?: components["schemas"]["LibrarySubtitleOut"][];
+            /**
+             * Online Error
+             * @default false
+             */
+            online_error: boolean;
+            /** Saved */
+            saved?: components["schemas"]["LibrarySubtitleOut"][];
         };
         /** LoginRequest */
         LoginRequest: {
@@ -3890,6 +4025,141 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    library_subtitles: {
+        parameters: {
+            query?: {
+                season?: number | null;
+                episode?: number | null;
+                year?: number | null;
+                lang?: string;
+            };
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibrarySubtitlesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    library_subtitle_srt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+                file_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    library_subtitle_vtt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+                file_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_library_subtitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibrarySubtitleSaveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibrarySubtitleOut"];
                 };
             };
             /** @description Validation Error */

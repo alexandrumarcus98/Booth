@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { PlayIcon, SearchIcon } from '@/components/ui';
+import { LibrarySubtitles } from './LibrarySubtitles';
 import type { LibraryItem, LibraryResponse } from '@/types/api';
 
 type Tagged = { item: LibraryItem; key: string; playId: string };
@@ -144,6 +145,14 @@ export default function LibraryView({ vaultUnlocked, onOpenPlayer, onPrefetchMan
                   {meta && <p className="ws-tile-meta">{meta}</p>}
                 </div>
               </button>
+              {!id.startsWith('whisparr:') && (
+                <LibrarySubtitles
+                  itemId={id}
+                  title={item.title}
+                  year={item.year ? Number(item.year) : null}
+                  isShow={id.startsWith('sonarr:')}
+                />
+              )}
             </article>
           );
         })}

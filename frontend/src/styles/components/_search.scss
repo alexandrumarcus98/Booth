@@ -890,6 +890,41 @@
     background: var(--bp-raised);
   }
 
+  .ws-lib-subbtn {
+    margin: 0 10px 10px;
+    align-self: flex-start;
+  }
+
+  .ws-libsub {
+    margin: 0;
+    max-height: min(80vh, 640px);
+    overflow-y: auto;
+  }
+
+  .ws-libsub-title {
+    margin: 0 0 4px;
+    font-size: 1.125rem;
+  }
+
+  .ws-libsub-file {
+    margin: 0 0 10px;
+    overflow-wrap: anywhere;
+    font-size: 0.8125rem;
+  }
+
+  .ws-libsub-h {
+    margin: 14px 0 6px;
+    font-size: 0.8125rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--bp-muted);
+  }
+
+  .ws-libsub-meta {
+    display: block;
+    font-size: 0.75rem;
+  }
+
   .ws-subfind-controls {
     display: flex;
     flex-wrap: wrap;
