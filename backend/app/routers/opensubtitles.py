@@ -234,6 +234,7 @@ async def library_subtitles(
     episode: int | None = Query(None, ge=0, le=999),
     year: int | None = Query(None, ge=1888, le=2100),
     lang: str = Query("en", max_length=40),
+    loose: bool = Query(False),
     session: dict = Depends(get_current_session),
 ):
     key, title, file_name = await _library_item(item_id)
@@ -249,6 +250,9 @@ async def library_subtitles(
     if not resp.enabled:
         return resp
     is_show = key.startswith("sonarr:")
+    if is_show and season is None and (se := store.episode_from_name(file_name)):
+        season, episode = se
+    resp.season, resp.episode = (season, episode) if is_show else (None, None)
     try:
         found = await osub.search_subtitles(
             tmdb_id=None,
@@ -257,6 +261,7 @@ async def library_subtitles(
             episode=episode if is_show and season is not None else None,
             languages=languages,
             year=year,
+            kind="episode" if is_show else "movie",
         )
     except osub.OpenSubtitlesDisabled:
         resp.enabled = False
@@ -276,6 +281,10 @@ async def library_subtitles(
         for h in found
         if h.file_id not in saved_ids
     ]
+    if not loose:
+        kept = [r for r in rows if store.title_in_release(title, r.release)]
+        resp.hidden = len(rows) - len(kept)
+        rows = kept
     rows.sort(key=lambda r: r.match, reverse=True)
     resp.hits = rows[:15]
     return resp

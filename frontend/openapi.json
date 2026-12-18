@@ -1017,10 +1017,26 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "episode": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode"
+          },
           "file_name": {
             "default": "",
             "title": "File Name",
             "type": "string"
+          },
+          "hidden": {
+            "default": 0,
+            "title": "Hidden",
+            "type": "integer"
           },
           "hits": {
             "items": {
@@ -1040,6 +1056,17 @@
             },
             "title": "Saved",
             "type": "array"
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season"
           }
         },
         "required": [
@@ -5596,6 +5623,16 @@
               "maxLength": 40,
               "title": "Lang",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "loose",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Loose",
+              "type": "boolean"
             }
           }
         ],

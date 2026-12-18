@@ -230,6 +230,11 @@ class LibrarySubtitlesResponse(BaseModel):
     hits: list[LibrarySubtitleOut] = Field(default_factory=list)
     online_error: bool = False
     daily_left: int | None = None
+    # Season/episode the search used (from the request, else read from the file name), and how many results were
+    # hidden because their release name does not contain the title.
+    season: int | None = None
+    episode: int | None = None
+    hidden: int = 0
 
 
 class LibrarySubtitleSaveIn(BaseModel):

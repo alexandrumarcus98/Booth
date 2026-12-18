@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 import time
+import unicodedata
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -68,6 +69,26 @@ def release_tokens(name: str) -> set[str]:
     base = PurePosixPath(name.replace("\\", "/")).name
     base = re.sub(r"\.(mkv|mp4|avi|srt)$", "", base, flags=re.IGNORECASE)
     return {t for t in _TOKEN_RE.findall(base.lower()) if t not in _NOISE and len(t) > 1}
+
+
+_TITLE_STOP = frozenset({"the", "a", "an", "of", "and"})
+_EPISODE_RE = re.compile(r"\bS(\d{1,2})[ ._-]?E(\d{1,3})\b", re.IGNORECASE)
+
+
+def _word_set(text_: str) -> set[str]:
+    folded = unicodedata.normalize("NFKD", text_).encode("ascii", "ignore").decode().lower()
+    return set(_TOKEN_RE.findall(folded))
+
+
+def title_in_release(title: str, release: str) -> bool:
+    """True when every meaningful word of the title (digits included, so sequels differ) is in the release name."""
+    words = _word_set(title) - _TITLE_STOP
+    return bool(words) and words <= _word_set(release)
+
+
+def episode_from_name(file_name: str) -> tuple[int, int] | None:
+    m = _EPISODE_RE.search(file_name)
+    return (int(m.group(1)), int(m.group(2))) if m else None
 
 
 def match_percent(file_name: str, release: str) -> int:

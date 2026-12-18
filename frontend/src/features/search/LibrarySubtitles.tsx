@@ -37,10 +37,12 @@ export function LibrarySubtitles({ itemId, title, year, isShow }: LibrarySubtitl
   const [busy, setBusy] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const [loose, setLoose] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     const params = new URLSearchParams({ lang });
+    if (loose) params.set('loose', 'true');
     if (year) params.set('year', String(year));
     if (isShow && season) params.set('season', season);
     if (isShow && season && episode) params.set('episode', episode);
@@ -57,7 +59,7 @@ export function LibrarySubtitles({ itemId, title, year, isShow }: LibrarySubtitl
         if (!ctrl.signal.aborted) setStatus('error');
       });
     return () => ctrl.abort();
-  }, [open, itemId, year, lang, isShow, season, episode, reload]);
+  }, [open, itemId, year, lang, isShow, season, episode, reload, loose]);
 
   const save = useCallback(
     async (hit: LibrarySubtitle) => {
@@ -140,6 +142,7 @@ export function LibrarySubtitles({ itemId, title, year, isShow }: LibrarySubtitl
                   <input
                     inputMode="numeric"
                     value={season}
+                    placeholder={data?.season != null ? String(data.season) : ''}
                     onChange={(e) => setSeason(e.target.value.replace(/\D/g, '').slice(0, 2))}
                   />
                 </label>
@@ -148,6 +151,7 @@ export function LibrarySubtitles({ itemId, title, year, isShow }: LibrarySubtitl
                   <input
                     inputMode="numeric"
                     value={episode}
+                    placeholder={data?.episode != null ? String(data.episode) : ''}
                     onChange={(e) => setEpisode(e.target.value.replace(/\D/g, '').slice(0, 3))}
                   />
                 </label>
@@ -203,7 +207,18 @@ export function LibrarySubtitles({ itemId, title, year, isShow }: LibrarySubtitl
                 </p>
               )}
               {data.enabled && !data.online_error && (data.hits ?? []).length === 0 && (
-                <p className="bp-muted">No new subtitles found for this language.</p>
+                <p className="bp-muted">
+                  No subtitles found whose release name contains this title.
+                </p>
+              )}
+              {data.enabled && !data.online_error && !loose && (data.hidden ?? 0) > 0 && (
+                <button
+                  type="button"
+                  className="bp-pill bp-pill-ghost"
+                  onClick={() => setLoose(true)}
+                >
+                  Show {data.hidden} unrelated result{data.hidden === 1 ? '' : 's'}
+                </button>
               )}
               {(data.hits ?? []).length > 0 && (
                 <ul className="ws-subfind-list">
