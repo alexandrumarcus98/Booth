@@ -122,6 +122,8 @@ class Settings(BaseSettings):
     OPENSUBTITLES_API_KEY: str = ""
     OPENSUBTITLES_USERNAME: str = ""
     OPENSUBTITLES_PASSWORD: str = ""
+    # New upstream subtitle downloads one non-admin user may trigger per day (the upstream allowance is shared).
+    SUBTITLE_USER_DAILY_LIMIT: int = 3
 
     # Loopback Ops API (machine-to-machine token for local ops-agent; empty disables /api/ops/v1/*)
     OPS_API_TOKEN: str = ""
