@@ -1113,7 +1113,7 @@ export function useSearch({
       setGrabbingMap((prev) => ({ ...prev, [item.guid]: true }));
       setGrabNotice(null);
       try {
-        await arrGrabMutation({
+        const res = await arrGrabMutation({
           guid: item.guid,
           title: item.title,
           download_url: item.download_url,
@@ -1124,7 +1124,12 @@ export function useSearch({
           target,
         }).unwrap();
         setGrabbedMap((prev) => ({ ...prev, [item.guid]: true }));
-        setGrabNotice(`Sent "${item.title}" to ${target}.`);
+        // The server's message says whether the *arr app actually took the release.
+        const serverMsg =
+          res && typeof res === 'object' && 'message' in res && typeof res.message === 'string'
+            ? res.message
+            : '';
+        setGrabNotice(serverMsg || `Sent "${item.title}" to ${target}.`);
       } catch (err) {
         const msg =
           err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
