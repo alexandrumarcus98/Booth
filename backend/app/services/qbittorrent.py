@@ -5,6 +5,7 @@ from urllib.parse import quote, urljoin
 import httpx
 
 from backend.app.config import settings
+from backend.app.services.file_safety import assess_files, torrent_files
 from backend.app.services.http_clients import get_search_client, get_telemetry_client
 from backend.app.services.torrent_stream import (
     magnet_info_hash,
@@ -429,6 +430,14 @@ class QBittorrentClient:
                 (resolve_err or "Prowlarr .torrent download failed (and no magnet/infoHash fallback available)."),
                 422,
             )
+
+        if torrent_bytes:
+            # Refuse a release named like a film/episode whose files are only programs.
+            listing = torrent_files(torrent_bytes)
+            verdict = assess_files(title or "", category, listing) if listing else None
+            if verdict and verdict.blocking:
+                logger.warning("Refused grab in category %s: %s", category, verdict.reason)
+                return AddResult(False, f"Not sent to qBittorrent. {verdict.reason}", 422)
 
         added_hash = (
             (torrent_info_hash(torrent_bytes) if torrent_bytes else None)

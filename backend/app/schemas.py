@@ -390,6 +390,8 @@ class TorrentQueueItem(BaseModel):
     peers: int
     # Sequential + first/last-piece priority on: can be watched while downloading.
     streaming: bool = False
+    # Set when the files look unsafe (a program posing as, or next to, a video).
+    file_warning: str | None = None
 
 
 class QueueActionRequest(BaseModel):

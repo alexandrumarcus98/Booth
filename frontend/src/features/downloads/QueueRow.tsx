@@ -1,4 +1,4 @@
-import { InfoTooltip, PlayIcon, RowActionMenu } from '@/components/ui';
+import { AlertIcon, InfoTooltip, PlayIcon, RowActionMenu } from '@/components/ui';
 import {
   detectQueueResolution,
   type QueueAction,
@@ -55,6 +55,15 @@ export function QueueRow({
             {[resInfo.label, item.category].filter(Boolean).join(' · ')}
             {item.streaming && progressPct < 100 ? ' · Streaming' : ''}
           </p>
+          {item.file_warning ? (
+            <p className="ws-dl-row-warn" role="note">
+              <AlertIcon className="ws-dl-row-warn-icon" />
+              <span>
+                <span className="sr-only">Unsafe files: </span>
+                {item.file_warning}
+              </span>
+            </p>
+          ) : null}
         </div>
 
         <span className="ws-dl-cell ws-dl-status" data-label="Status">

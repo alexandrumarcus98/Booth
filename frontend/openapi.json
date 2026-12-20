@@ -3084,6 +3084,17 @@
             "title": "Eta Seconds",
             "type": "integer"
           },
+          "file_warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Warning"
+          },
           "hash": {
             "title": "Hash",
             "type": "string"
