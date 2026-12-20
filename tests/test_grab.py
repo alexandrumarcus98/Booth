@@ -312,3 +312,78 @@ async def test_games_grab_goes_straight_to_qbittorrent_games_category_never_rada
         # The arr path must refuse games rather than hand them to Radarr.
         arr = await client.post("/api/grab/arr", json={**payload, "target": "radarr"})
     assert arr.status_code == 400
+
+
+def test_push_decision_reads_rejections_from_a_200_body():
+    from backend.app.services.arr_client import _push_decision
+
+    def resp(code, body):
+        return MagicMock(status_code=code, json=lambda: body)
+
+    # v3: HTTP 200 but rejected, with plain-string rejections
+    ok, reason = _push_decision(
+        resp(200, [{"approved": False, "rejected": True, "rejections": ["Existing file meets cutoff"]}])
+    )
+    assert ok is False and reason == "Existing file meets cutoff"
+    # v5: rejections live under `decision`, as objects
+    ok, reason = _push_decision(
+        resp(200, [{"decision": {"approved": False, "rejections": [{"message": "Not monitored"}]}}])
+    )
+    assert ok is False and reason == "Not monitored"
+    # Accepted, and temporarily rejected (delay profile: grabbed later)
+    assert _push_decision(resp(200, [{"approved": True, "rejections": []}])) == (True, None)
+    assert _push_decision(resp(200, [{"approved": False, "temporarilyRejected": True}])) == (True, None)
+    # 400 "Unable to parse" validation error
+    ok, reason = _push_decision(resp(400, [{"propertyName": "Title", "errorMessage": "Unable to parse"}]))
+    assert ok is False and reason == "Unable to parse"
+    # Body that is not JSON: trust the status code
+    bad = MagicMock(status_code=200)
+    bad.json.side_effect = ValueError("no json")
+    assert _push_decision(bad) == (True, None)
+
+
+@pytest.mark.asyncio
+async def test_arr_grab_reports_rejected_push_instead_of_claiming_success(monkeypatch):
+    from backend.app.routers import grab as grab_router
+
+    monkeypatch.setattr(grab_router.sonarr_client, "api_key", "test-sonarr-key")
+    fake_client = MagicMock()
+    monkeypatch.setattr("backend.app.services.arr_client.get_search_client", lambda: fake_client)
+
+    in_library = [{"title": "Dexter: Resurrection", "tvdbId": 1, "id": 7, "monitored": False}]
+    new_series = [{"title": "Dexter: Resurrection", "tvdbId": 1, "id": 0}]
+    rejected = MagicMock(
+        status_code=200,
+        json=lambda: [{"approved": False, "rejections": ["Episode file already imported"]}],
+    )
+    payload = {
+        "title": "Dexter.Resurrection.S02E08.1080p.WEB.H264-GRP",
+        "category": "TV Shows",
+        "indexer": "MockTV",
+        "download_url": "http://seedbox-tunnel:9696/prowlarr/10/download?apikey=x",
+        "size": 5000,
+    }
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        login = await client.post(
+            "/api/auth/login",
+            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+        )
+        assert login.status_code == 200
+
+        # Already in the library (even unmonitored): push only, and a rejection is an error.
+        fake_client.get = AsyncMock(return_value=MagicMock(status_code=200, json=lambda: in_library))
+        fake_client.post = AsyncMock(return_value=rejected)
+        res = await client.post("/api/grab/arr", json=payload)
+        assert res.status_code == 502
+        assert "Episode file already imported" in res.json()["detail"]
+        assert len(fake_client.post.call_args_list) == 1
+        assert fake_client.post.call_args_list[0].args[0].endswith("/api/v3/release/push")
+
+        # New series: it is added, and the message says the release was not taken.
+        fake_client.get = AsyncMock(return_value=MagicMock(status_code=200, json=lambda: new_series))
+        fake_client.post = AsyncMock(side_effect=[MagicMock(status_code=201, text="{}"), rejected])
+        res = await client.post("/api/grab/arr", json=payload)
+        assert res.status_code == 200
+        assert "did not take this release (Episode file already imported)" in res.json()["message"]
