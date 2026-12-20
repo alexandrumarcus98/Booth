@@ -140,7 +140,8 @@ def _push_decision(res: Any) -> tuple[bool, str | None]:
     for row in rows:
         if not isinstance(row, dict):
             continue
-        decision = row.get("decision") if isinstance(row.get("decision"), dict) else row
+        nested = row.get("decision")
+        decision: dict[str, Any] = nested if isinstance(nested, dict) else row
         if decision.get("temporarilyRejected"):
             continue
         if decision.get("approved") is False or decision.get("rejected") is True:
@@ -591,12 +592,12 @@ class ArrClient:
         if not clean_url or has_control_chars(clean_url):
             return False, "No usable download link."
         if not is_valid_magnet_uri(clean_url):
-            ok_url, reason = await validate_download_url(clean_url, allow_prowlarr=True)
+            ok_url, unsafe_reason = await validate_download_url(clean_url, allow_prowlarr=True)
             if not ok_url:
                 logger.warning(
                     "Blocked unsafe download_url before %s release/push: %s",
                     self.name,
-                    reason,
+                    unsafe_reason,
                 )
                 return False, "Download link was blocked as unsafe."
         try:
@@ -615,10 +616,10 @@ class ArrClient:
         except Exception as exc:
             logger.warning("%s release/push failed: %s", self.name, type(exc).__name__)
             return False, f"{self.name} could not be reached."
-        ok, reason = _push_decision(res)
-        if not ok:
-            logger.warning("%s release/push not accepted: %s", self.name, reason)
-        return ok, reason
+        accepted, push_reason = _push_decision(res)
+        if not accepted:
+            logger.warning("%s release/push not accepted: %s", self.name, push_reason)
+        return accepted, push_reason
 
 
 radarr_client = ArrClient("Radarr", settings_prefix="RADARR")
