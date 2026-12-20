@@ -2435,6 +2435,8 @@ export interface components {
             eta_formatted: string;
             /** Eta Seconds */
             eta_seconds: number;
+            /** File Warning */
+            file_warning?: string | null;
             /** Hash */
             hash: string;
             /** Name */

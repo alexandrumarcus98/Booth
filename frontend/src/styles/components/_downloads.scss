@@ -200,6 +200,23 @@
     color: var(--bp-muted);
   }
 
+  // Unsafe-files warning: text colour plus icon, never colour alone.
+  .ws-dl-row-warn {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 6px 0 0;
+    font: 500 12px/16px var(--f-ui);
+    color: var(--bp-warn);
+  }
+
+  .ws-dl-row-warn-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+  }
+
   .ws-dl-cell {
     min-width: 0;
     color: var(--bp-ink);
