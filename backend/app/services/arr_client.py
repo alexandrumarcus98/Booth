@@ -105,6 +105,50 @@ def tmdb_poster_proxy_url(images: Any) -> str | None:
     return None
 
 
+def _rejection_messages(row: dict[str, Any]) -> list[str]:
+    """Rejection texts from a v3 (strings) or v5 (`{message}` objects) release resource."""
+    out: list[str] = []
+    for rej in row.get("rejections") or []:
+        text = rej.get("message") if isinstance(rej, dict) else rej
+        if isinstance(text, str) and text.strip():
+            out.append(text.strip())
+    return out
+
+
+def _push_decision(res: Any) -> tuple[bool, str | None]:
+    """Read a `/release/push` response: (accepted, reason when not accepted).
+
+    A temporarily rejected release (delay profile) counts as accepted: the *arr
+    app keeps it pending and grabs it later.
+    """
+    try:
+        body = res.json()
+    except Exception:
+        body = None
+
+    if res.status_code not in (200, 201):
+        detail = ""
+        rows = body if isinstance(body, list) else [body] if isinstance(body, dict) else []
+        for row in rows:
+            if isinstance(row, dict):
+                detail = str(row.get("errorMessage") or row.get("message") or "").strip()
+                if detail:
+                    break
+        return False, (detail or f"HTTP {res.status_code}")[:200]
+
+    rows = body if isinstance(body, list) else [body] if isinstance(body, dict) else []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        decision = row.get("decision") if isinstance(row.get("decision"), dict) else row
+        if decision.get("temporarilyRejected"):
+            continue
+        if decision.get("approved") is False or decision.get("rejected") is True:
+            messages = _rejection_messages(decision)
+            return False, ("; ".join(messages) or "The release was rejected.")[:300]
+    return True, None
+
+
 class ArrClient:
     def __init__(
         self,
@@ -376,15 +420,14 @@ class ArrClient:
             (r for r in lookup_results if expected_year and r.get("year") == expected_year),
             lookup_results[0],
         )
-        # Check if already added
-        if item.get("id", 0) > 0 and item.get("monitored", False):
-            # Already in library, push release if download_url available
+        # Already in the library (monitored or not): adding it again would fail,
+        # so push this release and report what the *arr app decided.
+        if (item.get("id") or 0) > 0:
             if download_url:
-                await self.push_release(title, download_url, protocol)
-                return (
-                    True,
-                    f"Already in {self.name}; pushed release to download queue.",
-                )
+                pushed, reason = await self.push_release_with_reason(title, download_url, protocol)
+                if not pushed:
+                    return False, f"{self.name} did not take this release: {reason}"
+                return True, f"Already in {self.name}; {self.name} accepted the release and is downloading it."
             return True, f"'{title}' is already in {self.name} library."
 
         endpoint = "/api/v3/series" if is_sonarr else "/api/v3/movie"
@@ -426,9 +469,16 @@ class ArrClient:
                 timeout=8.0,
             )
             if res.status_code in (200, 201):
-                # Also push specific release if URL provided
+                # Also push the chosen release. The title is added either way, so a
+                # rejection is reported in the message rather than as a failure.
                 if download_url:
-                    await self.push_release(title, download_url, protocol)
+                    pushed, reason = await self.push_release_with_reason(title, download_url, protocol)
+                    if not pushed:
+                        return (
+                            True,
+                            f"Added to {self.name}, but it did not take this release ({reason}). "
+                            f"{self.name} will search for another one.",
+                        )
                 return (
                     True,
                     f"Successfully added and monitored in {self.name} (Destination: {self.root_folder})",
@@ -525,9 +575,21 @@ class ArrClient:
 
     async def push_release(self, title: str, download_url: str, protocol: str = "torrent") -> bool:
         """Pushes release to *arr /api/v3/release/push to trigger download client and hardlinks."""
+        ok, _reason = await self.push_release_with_reason(title, download_url, protocol)
+        return ok
+
+    async def push_release_with_reason(
+        self, title: str, download_url: str, protocol: str = "torrent"
+    ) -> tuple[bool, str | None]:
+        """Pushes a release and reports whether the *arr app actually accepted it.
+
+        `/release/push` answers HTTP 200 even when the decision engine rejects the
+        release (wrong quality, existing file meets cutoff, unknown episode, ...):
+        the rejection is only in the body (`approved: false`, `rejections`).
+        """
         clean_url = (download_url or "").strip()
         if not clean_url or has_control_chars(clean_url):
-            return False
+            return False, "No usable download link."
         if not is_valid_magnet_uri(clean_url):
             ok_url, reason = await validate_download_url(clean_url, allow_prowlarr=True)
             if not ok_url:
@@ -536,7 +598,7 @@ class ArrClient:
                     self.name,
                     reason,
                 )
-                return False
+                return False, "Download link was blocked as unsafe."
         try:
             client = get_search_client()
             res = await client.post(
@@ -550,9 +612,13 @@ class ArrClient:
                 },
                 timeout=6.0,
             )
-            return res.status_code in (200, 201)
-        except Exception:
-            return False
+        except Exception as exc:
+            logger.warning("%s release/push failed: %s", self.name, type(exc).__name__)
+            return False, f"{self.name} could not be reached."
+        ok, reason = _push_decision(res)
+        if not ok:
+            logger.warning("%s release/push not accepted: %s", self.name, reason)
+        return ok, reason
 
 
 radarr_client = ArrClient("Radarr", settings_prefix="RADARR")
