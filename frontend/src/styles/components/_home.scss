@@ -75,6 +75,25 @@
     }
   }
 
+  .ws-tile--missing {
+    cursor: default;
+
+    .ws-tile-art img,
+    .ws-tile-fallback {
+      opacity: 0.45;
+    }
+
+    &:hover .ws-tile-art img {
+      transform: none;
+    }
+  }
+
+  .ws-tile-missing {
+    margin: 2px 0 0;
+    color: var(--bp-muted);
+    font: 500 12px/16px var(--f-sans);
+  }
+
   .ws-tile-art {
     position: relative;
     width: 100%;

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
-import { PlayIcon, SearchIcon } from '@/components/ui';
+import { SearchIcon } from '@/components/ui';
+import LibraryTile from './LibraryTile';
 import { LibrarySubtitles } from './LibrarySubtitles';
 import type { LibraryItem, LibraryResponse } from '@/types/api';
 
@@ -118,33 +119,14 @@ export default function LibraryView({ vaultUnlocked, onOpenPlayer, onPrefetchMan
 
       <div className="ws-media-grid ws-media-grid--poster">
         {items.map(({ item, key, playId: id }) => {
-          const meta = [item.year, item.resolution, item.type].filter(Boolean).join(' · ');
           return (
             <article key={key} className="ws-tile-card">
-              <button
-                type="button"
-                className="ws-tile"
-                onMouseEnter={() => onPrefetchManifest(id)}
-                onFocus={() => onPrefetchManifest(id)}
-                onClick={() => onOpenPlayer(id, item.title)}
-              >
-                <div className="ws-tile-art">
-                  {item.poster_url ? (
-                    <img src={item.poster_url} alt={item.title} referrerPolicy="no-referrer" loading="lazy" />
-                  ) : (
-                    <span className="ws-tile-fallback" aria-hidden="true">
-                      {item.title.trim().slice(0, 1) || '·'}
-                    </span>
-                  )}
-                  <span className="ws-tile-play" aria-hidden="true">
-                    <PlayIcon />
-                  </span>
-                </div>
-                <div className="ws-tile-body">
-                  <h3 className="ws-tile-title">{item.title}</h3>
-                  {meta && <p className="ws-tile-meta">{meta}</p>}
-                </div>
-              </button>
+              <LibraryTile
+                item={item}
+                playId={id}
+                onOpenPlayer={onOpenPlayer}
+                onPrefetchManifest={onPrefetchManifest}
+              />
               {!id.startsWith('whisparr:') && (
                 <LibrarySubtitles
                   itemId={id}

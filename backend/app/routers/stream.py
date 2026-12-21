@@ -348,7 +348,7 @@ async def get_stream_manifest(
     if not file_path and not resolved_jf_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Media file path not available on stream proxy",
+            detail="Nothing is downloaded for this title yet.",
         )
 
     resume_seconds = 0.0
@@ -659,7 +659,7 @@ async def stream_media_file(token: str, request: Request):
 
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
-        detail="Media file path not available on stream proxy",
+        detail="Nothing is downloaded for this title yet.",
     )
 
 
