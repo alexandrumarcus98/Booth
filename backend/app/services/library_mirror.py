@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
 import logging
 import re
 import time
@@ -139,6 +140,26 @@ async def ensure_library_mirror_schema(force: bool = False) -> None:
                 """
             )
         )
+        trigram_exists = (
+            await conn.execute(text("SELECT 1 FROM sqlite_master WHERE type='table' AND name='library_items_trigram'"))
+        ).first() is not None
+        await conn.execute(
+            text(
+                """
+                CREATE VIRTUAL TABLE IF NOT EXISTS library_items_trigram USING fts5(
+                    title,
+                    clean_title,
+                    content='library_items',
+                    content_rowid='id',
+                    tokenize='trigram'
+                )
+                """
+            )
+        )
+        if not trigram_exists:
+            has_rows = (await conn.execute(text("SELECT 1 FROM library_items LIMIT 1"))).first() is not None
+            if has_rows:
+                await conn.execute(text("INSERT INTO library_items_trigram(library_items_trigram) VALUES('rebuild')"))
     _SCHEMA_READY = True
 
 
@@ -197,6 +218,7 @@ async def replace_service_library_items(service: str, items: list[dict[str, Any]
                 rows,
             )
         await conn.execute(text("INSERT INTO library_items_fts(library_items_fts) VALUES('rebuild')"))
+        await conn.execute(text("INSERT INTO library_items_trigram(library_items_trigram) VALUES('rebuild')"))
     return len(rows)
 
 
@@ -421,6 +443,58 @@ def _extract_year_and_res(title: str, explicit_year: Any = None) -> tuple[int | 
     return year, res
 
 
+def _extract_trigrams(norm_query: str, max_trigrams: int = 10) -> list[str]:
+    """Return unique 3-char trigrams from normalized query tokens (>=3 chars)."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for tok in re.findall(r"[a-z0-9]+", norm_query):
+        if len(tok) < 3:
+            continue
+        for i in range(len(tok) - 2):
+            tri = tok[i : i + 3]
+            if tri not in seen:
+                seen.add(tri)
+                out.append(tri)
+                if len(out) >= max_trigrams:
+                    return out
+    return out
+
+
+def _rank_trigram_candidates(
+    norm_query: str,
+    rows: Sequence[Any],
+    min_score: float = 0.56,
+) -> list[tuple[Any, Any]]:
+    """Score and filter trigram FTS5 candidate rows to drop weak incidental matches."""
+    q_compact = norm_query.replace(" ", "")
+    q_tokens = [tok for tok in re.findall(r"[a-z0-9]+", norm_query) if tok]
+    scored: list[tuple[float, Any, Any]] = []
+    for row in rows:
+        title = str(row[0] or "")
+        year = row[1]
+        norm_title = _normalize_title(title)
+        if not norm_title:
+            continue
+        t_compact = norm_title.replace(" ", "")
+        # Compare query against full title and against best token window for multi-word titles
+        ratio = max(
+            difflib.SequenceMatcher(None, q_compact, t_compact).ratio(),
+            difflib.SequenceMatcher(None, norm_query, norm_title).ratio(),
+        )
+        t_tokens = [tok for tok in re.findall(r"[a-z0-9]+", norm_title) if tok]
+        if q_tokens and t_tokens:
+            if len(q_tokens) == 1:
+                best_tok = max(difflib.SequenceMatcher(None, q_tokens[0], t).ratio() for t in t_tokens)
+                ratio = max(ratio, best_tok)
+            else:
+                tok_scores = [max(difflib.SequenceMatcher(None, qt, tt).ratio() for tt in t_tokens) for qt in q_tokens]
+                ratio = max(ratio, sum(tok_scores) / len(tok_scores))
+        if ratio >= min_score:
+            scored.append((ratio, title, year))
+    scored.sort(key=lambda item: (-item[0], item[1].lower()))
+    return [(title, year) for _, title, year in scored]
+
+
 async def suggest_local_prefix(
     query: str,
     vault_unlocked: bool = False,
@@ -502,6 +576,38 @@ async def suggest_local_prefix(
 
             for row in lib_rows:
                 _push(row[0], "library", explicit_year=row[1])
+
+            # Typo-tolerant FTS5 trigram fallback when prefix search yields < 3 library hits.
+            if len(suggestions) < 3 and len(norm_q) >= 3:
+                trigrams = _extract_trigrams(norm_q)
+                if trigrams:
+                    tri_expr = " OR ".join(f'"{tri}"' for tri in trigrams)
+                    try:
+                        tri_res = await conn.execute(
+                            text(
+                                """
+                                SELECT l.title, l.year
+                                FROM library_items_trigram f
+                                JOIN library_items l ON l.id = f.rowid
+                                WHERE library_items_trigram MATCH :tri_expr
+                                  AND lower(l.service) IN :services
+                                ORDER BY bm25(library_items_trigram)
+                                LIMIT :limit
+                                """
+                            ).bindparams(bindparam("services", expanding=True)),
+                            {
+                                "tri_expr": tri_expr,
+                                "services": list(allowed_services),
+                                "limit": int(max(limit * 2, 16)),
+                            },
+                        )
+                        tri_rows = tri_res.fetchall()
+                        for title, year in _rank_trigram_candidates(norm_q, tri_rows):
+                            _push(title, "library", explicit_year=year)
+                            if len(suggestions) >= limit:
+                                break
+                    except Exception as exc:
+                        logger.debug("Trigram suggestion fallback skipped: %s", exc)
 
             if len(suggestions) < limit:
                 hist_sql = text(
