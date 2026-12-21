@@ -5,6 +5,8 @@ import { CloseIcon, RefreshIcon, VirtualWindowList } from '@/components/ui';
 import type { QueueTorrentItem, TelemetryResponse } from '@/types/api';
 import {
   detectQueueResolution,
+  isQueueItemDownloading,
+  isQueueItemPaused,
   matchesQueueQuery,
   RESOLUTION_OPTIONS,
   type QueueAction,
@@ -58,21 +60,11 @@ export function DownloadsView({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const downloadingCount = useMemo(
-    () =>
-      queue.filter((q) => {
-        const s = q.state.toLowerCase();
-        if (s.includes('pause') || s.includes('stop')) return false;
-        if (s.includes('up') || Number(q.progress || 0) >= 100) return false;
-        return true;
-      }).length,
+    () => queue.filter((q) => isQueueItemDownloading(q.state, Number(q.progress || 0))).length,
     [queue],
   );
   const pausedCount = useMemo(
-    () =>
-      queue.filter((q) => {
-        const s = q.state.toLowerCase();
-        return s.includes('pause') || s.includes('stop');
-      }).length,
+    () => queue.filter((q) => isQueueItemPaused(q.state)).length,
     [queue],
   );
   const confirmDeleteItem = useMemo(

@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useMaintenanceRunCleanupMutation, useQueueActionMutation } from '@/app/api';
 import { useStaggerIn } from '@/motion/useStaggerIn';
 import { ApiError, apiFetch } from '@/lib/api';
 import { AlertIcon, HardDriveIcon, RefreshIcon, SparklesIcon, TrashIcon } from '@/components/ui';
 import type { MaintenanceReport, TelemetryResponse } from '@/types/api';
+import { groupArrWarnings } from './maintenance';
 
 interface MaintenanceViewProps {
   report: MaintenanceReport | null;
@@ -32,6 +33,7 @@ export default function MaintenanceView({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [triageLoading, setTriageLoading] = useState(false);
   const [triageResult, setTriageResult] = useState<AiTriageResult | string | null>(null);
+  const [expandedWarningGroups, setExpandedWarningGroups] = useState<Record<string, boolean>>({});
   const [queueAction] = useQueueActionMutation();
   const [runMaintenanceCleanup] = useMaintenanceRunCleanupMutation();
   const rootRef = useRef<HTMLElement | null>(null);
@@ -110,11 +112,19 @@ export default function MaintenanceView({
 
   const stalled = report?.stalled_torrents ?? [];
   const arrWarnings = report?.arr_warnings ?? [];
+  const warningGroups = useMemo(
+    () => groupArrWarnings(report?.arr_warnings ?? []),
+    [report?.arr_warnings],
+  );
   const indexerIssues = report?.indexer_issues ?? [];
   const duplicates = report?.duplicates ?? [];
   const heavyFiles = report?.heavy_files ?? [];
   const services = telemetry?.services ?? [];
   const healthyCount = services.filter((s) => s.connected).length;
+
+  function toggleWarningGroup(key: string) {
+    setExpandedWarningGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
 
   return (
     <section ref={rootRef} className="bp-container" aria-label="Maintenance Watchdog">
@@ -135,10 +145,15 @@ export default function MaintenanceView({
                 aria-hidden="true"
               />
               <span>
-                {healthyCount} / {services.length} Healthy
+                {healthyCount} / {services.length} Services online
               </span>
             </span>
           )}
+          {report && report.issue_count > 0 ? (
+            <span className="ws-dl-pill is-active" role="status">
+              {report.issue_count} {report.issue_count === 1 ? 'issue' : 'issues'}
+            </span>
+          ) : null}
           <button
             type="button"
             className="bp-pill bp-pill-ghost"
@@ -296,8 +311,10 @@ export default function MaintenanceView({
               </p>
             </div>
             {report ? (
-              <span className={`ws-dl-pill${report.issue_count > 0 ? ' is-active' : ''}`}>
-                {report.issue_count} {report.issue_count === 1 ? 'issue' : 'issues'}
+              <span className={`ws-dl-pill${indexerIssues.length > 0 ? ' is-active' : ''}`}>
+                {indexerIssues.length === 0
+                  ? 'All clear'
+                  : `${indexerIssues.length} ${indexerIssues.length === 1 ? 'warning' : 'warnings'}`}
               </span>
             ) : null}
           </div>
@@ -388,32 +405,83 @@ export default function MaintenanceView({
             </div>
           )}
 
-          {arrWarnings.length > 0 && (
+          {warningGroups.length > 0 && (
             <div className="ws-maint-list">
               <p className="bp-kicker" style={{ marginBottom: 6 }}>
                 *arr warnings ({arrWarnings.length})
               </p>
-              {arrWarnings.map((w, idx) => {
-                const key = `arr:${w.service}:${w.queue_id ?? idx}`;
-                const isBusy = busyKey === key;
-                return (
-                  <div key={key} className="ws-maint-item">
-                    <div className="ws-maint-item-main">
-                      <span className="ws-detail-badge" style={{ marginBottom: 4 }}>
-                        {w.service}
-                      </span>
-                      <p className="ws-maint-item-title">{w.title}</p>
-                      {w.message ? <p className="ws-maint-item-sub">{w.message}</p> : null}
+              {warningGroups.map((group) => {
+                if (group.items.length === 1) {
+                  const w = group.items[0];
+                  const key = `arr:${w.service}:${w.queue_id ?? group.key}`;
+                  const isBusy = busyKey === key;
+                  return (
+                    <div key={key} className="ws-maint-item">
+                      <div className="ws-maint-item-main">
+                        <span className="ws-detail-badge" style={{ marginBottom: 4 }}>
+                          {w.service}
+                        </span>
+                        <p className="ws-maint-item-title">{w.title}</p>
+                        {w.message ? <p className="ws-maint-item-sub">{w.message}</p> : null}
+                      </div>
+                      {w.queue_id ? (
+                        <button
+                          type="button"
+                          className="bp-pill bp-pill-ghost"
+                          disabled={isBusy}
+                          onClick={() => blacklistAndResearch(w)}
+                        >
+                          {isBusy ? 'Processing…' : 'Blacklist & Re-search'}
+                        </button>
+                      ) : null}
                     </div>
-                    {w.queue_id ? (
-                      <button
-                        type="button"
-                        className="bp-pill bp-pill-ghost"
-                        disabled={isBusy}
-                        onClick={() => blacklistAndResearch(w)}
-                      >
-                        {isBusy ? 'Processing…' : 'Blacklist & Re-search'}
-                      </button>
+                  );
+                }
+
+                const isExpanded = Boolean(expandedWarningGroups[group.key]);
+                return (
+                  <div key={group.key} className="ws-maint-group">
+                    <button
+                      type="button"
+                      className="ws-maint-group-toggle"
+                      aria-expanded={isExpanded}
+                      onClick={() => toggleWarningGroup(group.key)}
+                    >
+                      <div className="ws-maint-item-main">
+                        <span className="ws-detail-badge" style={{ marginBottom: 4 }}>
+                          {group.service}
+                        </span>
+                        <p className="ws-maint-item-title">{group.message}</p>
+                        <p className="ws-maint-item-sub">
+                          {isExpanded ? 'Hide items' : `Show ${group.items.length} items`}
+                        </p>
+                      </div>
+                      <span className="ws-dl-pill is-active">{group.items.length}</span>
+                    </button>
+                    {isExpanded ? (
+                      <div className="ws-maint-group-items">
+                        {group.items.map((w, idx) => {
+                          const key = `arr:${w.service}:${w.queue_id ?? `${group.key}-${idx}`}`;
+                          const isBusy = busyKey === key;
+                          return (
+                            <div key={key} className="ws-maint-item">
+                              <div className="ws-maint-item-main">
+                                <p className="ws-maint-item-title">{w.title}</p>
+                              </div>
+                              {w.queue_id ? (
+                                <button
+                                  type="button"
+                                  className="bp-pill bp-pill-ghost"
+                                  disabled={isBusy}
+                                  onClick={() => blacklistAndResearch(w)}
+                                >
+                                  {isBusy ? 'Processing…' : 'Blacklist & Re-search'}
+                                </button>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
                     ) : null}
                   </div>
                 );
