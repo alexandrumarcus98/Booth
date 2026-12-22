@@ -239,6 +239,11 @@
       background: var(--bp-tertiary);
       color: var(--bp-on-tertiary);
     }
+
+    &.is-error {
+      background: var(--bp-accent);
+      color: var(--bp-on-accent);
+    }
   }
 
   .ws-dl-prog {

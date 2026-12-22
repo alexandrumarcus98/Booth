@@ -1,6 +1,8 @@
 import { AlertIcon, InfoTooltip, PlayIcon, RowActionMenu } from '@/components/ui';
 import {
   detectQueueResolution,
+  formatQueueState,
+  isQueueItemPaused,
   type QueueAction,
   type QueueTorrentDisplayItem,
   type StoryboardState,
@@ -43,7 +45,16 @@ export function QueueRow({
   const dlSpeed = item.download_speed_formatted || '0 B/s';
   const ulSpeed = item.upload_speed_formatted || '0 B/s';
   const progressPct = Math.max(0, Math.min(100, Number(item.progress || 0)));
-  const isPaused = item.state.toLowerCase().includes('pause') || item.state.toLowerCase().includes('stop');
+  const isPaused = isQueueItemPaused(item.state);
+  const stateDisplay = formatQueueState(item.state, progressPct);
+  const stateClass =
+    stateDisplay.tone === 'active'
+      ? ' is-active'
+      : stateDisplay.tone === 'done'
+        ? ' is-done'
+        : stateDisplay.tone === 'error'
+          ? ' is-error'
+          : '';
   const resInfo = detectQueueResolution(item.name);
 
   return (
@@ -67,8 +78,11 @@ export function QueueRow({
         </div>
 
         <span className="ws-dl-cell ws-dl-status" data-label="Status">
-          <span className={`ws-dl-state${isPaused ? '' : progressPct >= 100 ? ' is-done' : ' is-active'}`}>
-            {item.state}
+          <span
+            className={`ws-dl-state${stateClass}`}
+            title={item.state && item.state !== stateDisplay.label ? item.state : undefined}
+          >
+            {stateDisplay.label}
           </span>
         </span>
 
@@ -79,11 +93,13 @@ export function QueueRow({
               style={{
                 width: `${progressPct}%`,
                 background:
-                  progressPct >= 100
-                    ? 'var(--bp-tertiary)'
-                    : isPaused
-                      ? 'var(--bp-muted)'
-                      : 'var(--bp-primary)',
+                  stateDisplay.tone === 'error'
+                    ? 'var(--bp-accent)'
+                    : progressPct >= 100
+                      ? 'var(--bp-tertiary)'
+                      : isPaused
+                        ? 'var(--bp-muted)'
+                        : 'var(--bp-primary)',
               }}
             />
           </div>

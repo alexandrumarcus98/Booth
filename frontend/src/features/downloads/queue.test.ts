@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   detectQueueResolution,
   formatDurationLabel,
+  formatQueueState,
+  isQueueItemDownloading,
+  isQueueItemPaused,
   matchesQueueQuery,
 } from './queue';
 
@@ -63,11 +66,44 @@ describe('matchesQueueQuery', () => {
     streaming: false,
   };
 
-  it('matches tokens against normalized name, category, state, and resolution aliases', () => {
+  it('matches tokens against normalized name, category, state, friendly state, and resolution aliases', () => {
     const res = detectQueueResolution(item.name);
     expect(matchesQueueQuery(item, ['dune', '4k'], res)).toBe(true);
     expect(matchesQueueQuery(item, ['downloading', 'movies'], res)).toBe(true);
     expect(matchesQueueQuery(item, ['1080p'], res)).toBe(false);
     expect(matchesQueueQuery(item, [], res)).toBe(true);
+
+    const seedingItem = { ...item, state: 'stalledUP', progress: 100 };
+    expect(matchesQueueQuery(seedingItem, ['seeding'], res)).toBe(true);
+    expect(matchesQueueQuery(seedingItem, ['stalledup'], res)).toBe(true);
+  });
+});
+
+describe('formatQueueState and classification helpers', () => {
+  it('maps raw qBittorrent states to friendly labels and tones', () => {
+    expect(formatQueueState('stalledUP', 100)).toEqual({ label: 'Seeding', tone: 'done' });
+    expect(formatQueueState('uploading', 100)).toEqual({ label: 'Seeding', tone: 'done' });
+    expect(formatQueueState('pausedUP', 100)).toEqual({ label: 'Complete', tone: 'done' });
+    expect(formatQueueState('pausedDL', 40)).toEqual({ label: 'Paused', tone: 'paused' });
+    expect(formatQueueState('stoppedDL', 10)).toEqual({ label: 'Paused', tone: 'paused' });
+    expect(formatQueueState('metaDL', 0)).toEqual({ label: 'Finding peers', tone: 'active' });
+    expect(formatQueueState('stalledDL', 25)).toEqual({ label: 'Stalled', tone: 'error' });
+    expect(formatQueueState('missingFiles', 100)).toEqual({ label: 'Missing files', tone: 'error' });
+    expect(formatQueueState('queuedDL', 0)).toEqual({ label: 'Queued', tone: 'queued' });
+    expect(formatQueueState('checkingResumeData', 50)).toEqual({ label: 'Checking', tone: 'queued' });
+  });
+
+  it('classifies paused and downloading states consistently', () => {
+    expect(isQueueItemPaused('pausedDL')).toBe(true);
+    expect(isQueueItemPaused('stoppedUP')).toBe(true);
+    expect(isQueueItemPaused('downloading')).toBe(false);
+
+    expect(isQueueItemDownloading('downloading', 30)).toBe(true);
+    expect(isQueueItemDownloading('metaDL', 0)).toBe(true);
+    expect(isQueueItemDownloading('pausedDL', 30)).toBe(false);
+    expect(isQueueItemDownloading('error', 30)).toBe(false);
+    expect(isQueueItemDownloading('missingFiles', 100)).toBe(false);
+    expect(isQueueItemDownloading('stalledUP', 100)).toBe(false);
+    expect(isQueueItemDownloading('downloading', 100)).toBe(false);
   });
 });
