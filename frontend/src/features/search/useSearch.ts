@@ -27,6 +27,11 @@ import {
   resolveArrTarget,
   sortWithDisplayLock,
 } from './release';
+import {
+  LIVE_SEARCH_DEBOUNCE_MS,
+  shouldSkipLiveSearchForNetwork,
+  shouldTriggerLiveSearch,
+} from './liveSearch';
 import type { CategoryKey, FormatKey, SearchUrlState, SortKey } from './types';
 
 interface SseLocalPayload {
@@ -219,6 +224,7 @@ export function useSearch({
   const searchSeqRef = useRef(0);
   const suggestAbortRef = useRef<AbortHandle | null>(null);
   const prefetchAbortRef = useRef<AbortHandle | null>(null);
+  const activeTypePrefetchRef = useRef(false);
   const latestRawResultsRef = useRef<SearchResultItem[]>([]);
   latestRawResultsRef.current = rawResults;
   const pendingResultsRef = useRef<SearchResultItem[]>([]);
@@ -348,6 +354,7 @@ export function useSearch({
       cat: CategoryKey,
       deepFlag: boolean,
       seq: number,
+      isPrefetch = false,
     ) => {
       let aborted = false;
       const req = dispatchReq(
@@ -360,6 +367,7 @@ export function useSearch({
             deep: deepFlag,
             page: 1,
             page_size: MAX_CLIENT_RESULTS,
+            ...(isPrefetch ? { prefetch: true } : {}),
           },
           { forceRefetch: true, subscribe: false },
         ),
@@ -432,11 +440,12 @@ export function useSearch({
       fmt: FormatKey = formatFilter,
       sort: SortKey = sortBy,
       syncUrl = true,
+      isPrefetch = false,
     ) => {
       const trimmed = qText.trim();
       if (!trimmed) return;
 
-      if (syncUrl) {
+      if (syncUrl && !isPrefetch) {
         syncUrlParams({ q: trimmed, cat, fmt, sort, page: targetPage });
       }
       dispatch({ type: 'SET_PAGE', page: targetPage });
@@ -456,8 +465,10 @@ export function useSearch({
       const seq = ++searchSeqRef.current;
 
       onBeforeSearch?.(trimmed, cat);
-      setSuggestOpen(false);
-      setActiveSuggestIdx(-1);
+      if (!isPrefetch) {
+        setSuggestOpen(false);
+        setActiveSuggestIdx(-1);
+      }
       setSearching(true);
       setSearchError(null);
       setAiRanking(null);
@@ -476,13 +487,14 @@ export function useSearch({
         deep: deepFlag,
         vaultUnlocked: vaultUnlockedRef.current,
       };
+      activeTypePrefetchRef.current = isPrefetch;
 
       // Use POST /api/search when EventSource is unavailable or for vault-scoped Adult searches
       // so Adult queries stay in the JSON body and never appear in GET query strings.
       const supportsEventSource =
         typeof window !== 'undefined' && typeof window.EventSource === 'function' && cat !== 'adult';
       if (!supportsEventSource) {
-        await runPostSearchFallback(trimmed, cat, deepFlag, seq);
+        await runPostSearchFallback(trimmed, cat, deepFlag, seq, isPrefetch);
         return;
       }
 
@@ -490,6 +502,7 @@ export function useSearch({
         q: trimmed,
         cat,
         deep: deepFlag ? 'true' : 'false',
+        ...(isPrefetch ? { prefetch: '1' } : {}),
       });
       const es = new window.EventSource(`/api/search/stream?${streamParams.toString()}`);
 
@@ -979,6 +992,46 @@ export function useSearch({
       suggestAbortRef.current?.abort();
     };
   }, [dispatchReq, query, vaultUnlocked]);
+
+  // P14 Step 4: debounced search while typing (400ms, prefetch=1 so it stays out of search_logs).
+  // Respects save-data/slow connections, Adult GET isolation, and active suggestion navigation.
+  useEffect(() => {
+    const canLiveSearch = shouldTriggerLiveSearch({
+      query,
+      category,
+      suggestOpen,
+      activeSuggestIdx,
+      suggestions,
+      lastFetchedQuery: fetchedMetaRef.current?.query ?? null,
+      lastInFlightQuery: inFlightMetaRef.current?.query ?? null,
+      skipForNetwork: shouldSkipLiveSearchForNetwork(),
+    });
+    if (!canLiveSearch) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      const { formatFilter: curFmt } = activeFilterRef.current;
+      activeTypePrefetchRef.current = true;
+      void runSearch(query, category, deep, 1, curFmt, 'smart', false, true);
+    }, LIVE_SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      window.clearTimeout(timer);
+      if (activeTypePrefetchRef.current) {
+        activeTypePrefetchRef.current = false;
+        searchAbortRef.current?.abort();
+      }
+    };
+  }, [
+    query,
+    category,
+    deep,
+    suggestOpen,
+    activeSuggestIdx,
+    suggestions,
+    runSearch,
+  ]);
 
   // 180ms prefetch when navigating suggestions via arrow keys
   useEffect(() => {
