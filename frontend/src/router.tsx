@@ -24,7 +24,7 @@ export interface SearchRouteParams extends WatchSearchParams {
   page?: number;
 }
 
-const VALID_CATEGORIES = new Set<CategoryKey>(['all', 'movies', 'tv', 'adult']);
+const VALID_CATEGORIES = new Set<CategoryKey>(['all', 'movies', 'tv', 'adult', 'games']);
 const VALID_FORMATS = new Set<FormatKey>([
   'all',
   '2160p',
@@ -35,7 +35,7 @@ const VALID_FORMATS = new Set<FormatKey>([
   'hevc',
   'vr',
 ]);
-const VALID_SORTS = new Set<SortKey>(['smart', 'seeders', 'size_desc', 'size_asc', 'newest']);
+const VALID_SORTS = new Set<SortKey>(['smart', 'seeders', 'size_desc', 'size_asc', 'newest', 'resolution_desc']);
 
 function validateWatchParams(search: Record<string, unknown>): WatchSearchParams {
   const watch = typeof search.watch === 'string' && search.watch.trim() ? search.watch : undefined;
@@ -113,6 +113,20 @@ const searchRoute = createRoute({
   component: () => <WorkspaceRouteView tab="search" />,
 });
 
+const libraryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/library',
+  validateSearch: validateWatchParams,
+  component: () => <WorkspaceRouteView tab="library" />,
+});
+
+const accountRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/account',
+  validateSearch: validateWatchParams,
+  component: () => <WorkspaceRouteView tab="account" />,
+});
+
 const downloadsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/downloads',
@@ -147,6 +161,8 @@ const routeTree = rootRoute.addChildren([
   registerRoute,
   resetPasswordRoute,
   searchRoute,
+  libraryRoute,
+  accountRoute,
   downloadsRoute,
   maintenanceRoute,
   adminRoute,

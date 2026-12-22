@@ -17,14 +17,22 @@ import {
   formatExpandLabel,
   isAdultCategory,
   isAdultResultRow,
+  itemMergeKey,
   matchesClientCategory,
   matchesFormatFilter,
   MAX_CLIENT_RESULTS,
   mergeSearchResults,
   PAGE_SIZE,
+  refreshCachedRowsInPlace,
   resolveArrTarget,
-  sortSearchResults,
+  sortWithDisplayLock,
 } from './release';
+import {
+  canCommitLiveSearch,
+  LIVE_SEARCH_DEBOUNCE_MS,
+  shouldSkipLiveSearchForNetwork,
+  shouldTriggerLiveSearch,
+} from './liveSearch';
 import type { CategoryKey, FormatKey, SearchUrlState, SortKey } from './types';
 
 interface SseLocalPayload {
@@ -194,11 +202,14 @@ export function useSearch({
 
   const [rawResults, setRawResults] = useState<SearchResultItem[]>([]);
   const [appliedRanking, setAppliedRanking] = useState<string[] | null>(null);
+  const [lockedOrder, setLockedOrder] = useState<string[] | null>(null);
   const [pendingMoreCount, setPendingMoreCount] = useState(0);
   const [fetchedMeta, setFetchedMeta] = useState<FetchedSetMeta | null>(null);
   const [resultsCategory, setResultsCategory] = useState<string>('all');
   const [hasSearched, setHasSearched] = useState(false);
   const [searching, setSearching] = useState(false);
+  // The running search was started by typing, not submitted.
+  const [liveSearching, setLiveSearching] = useState(false);
   const [expandingFormat, setExpandingFormat] = useState(false);
   const [expandedFormats, setExpandedFormats] = useState<FormatKey[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -216,6 +227,7 @@ export function useSearch({
   const searchSeqRef = useRef(0);
   const suggestAbortRef = useRef<AbortHandle | null>(null);
   const prefetchAbortRef = useRef<AbortHandle | null>(null);
+  const activeTypePrefetchRef = useRef(false);
   const latestRawResultsRef = useRef<SearchResultItem[]>([]);
   latestRawResultsRef.current = rawResults;
   const pendingResultsRef = useRef<SearchResultItem[]>([]);
@@ -252,8 +264,11 @@ export function useSearch({
         matchesClientCategory(item, category, fetchedCategory) &&
         matchesFormatFilter(item, effectiveFormat),
     );
-    return sortSearchResults(filtered, sortBy, rankingOrder);
-  }, [rawResults, category, fetchedCategory, effectiveFormat, sortBy, rankingOrder]);
+    return sortWithDisplayLock(filtered, sortBy, rankingOrder, lockedOrder);
+  }, [rawResults, category, fetchedCategory, effectiveFormat, sortBy, rankingOrder, lockedOrder]);
+
+  const displayedKeysRef = useRef<string[]>([]);
+  displayedKeysRef.current = filteredSortedResults.map(itemMergeKey);
 
   const totalFound = filteredSortedResults.length;
   const totalPages = totalFound > 0 ? Math.max(1, Math.ceil(totalFound / PAGE_SIZE)) : 1;
@@ -315,6 +330,7 @@ export function useSearch({
     const safeQueued = isVaultOpen ? queued : queued.filter((r) => !isAdultResultRow(r));
     const { merged } = mergeSearchResults(latestRawResultsRef.current, safeQueued);
     latestRawResultsRef.current = merged;
+    setLockedOrder(null);
     setRawResults(merged);
     if (nextRanking && nextRanking.length > 0) {
       setAppliedRanking(nextRanking);
@@ -341,6 +357,7 @@ export function useSearch({
       cat: CategoryKey,
       deepFlag: boolean,
       seq: number,
+      isPrefetch = false,
     ) => {
       let aborted = false;
       const req = dispatchReq(
@@ -353,6 +370,7 @@ export function useSearch({
             deep: deepFlag,
             page: 1,
             page_size: MAX_CLIENT_RESULTS,
+            ...(isPrefetch ? { prefetch: true } : {}),
           },
           { forceRefetch: true, subscribe: false },
         ),
@@ -394,6 +412,7 @@ export function useSearch({
         setFetchedMeta(nextMeta);
         setRawResults(safeItems);
         setAppliedRanking(null);
+        setLockedOrder(null);
         setExpandedFormats([]);
         setResultsCategory((res.category || cat).toLowerCase());
         setAiRanking(res.ai_ranking ?? null);
@@ -424,11 +443,12 @@ export function useSearch({
       fmt: FormatKey = formatFilter,
       sort: SortKey = sortBy,
       syncUrl = true,
+      isPrefetch = false,
     ) => {
       const trimmed = qText.trim();
       if (!trimmed) return;
 
-      if (syncUrl) {
+      if (syncUrl && !isPrefetch) {
         syncUrlParams({ q: trimmed, cat, fmt, sort, page: targetPage });
       }
       dispatch({ type: 'SET_PAGE', page: targetPage });
@@ -444,11 +464,25 @@ export function useSearch({
       userAcceptedUpdateRef.current = false;
       setPendingMoreCount(0);
       setAppliedRanking(null);
+      setLockedOrder(null);
       const seq = ++searchSeqRef.current;
 
+      // Set before any await so an edit can tell which search is running.
+      inFlightMetaRef.current = {
+        query: trimmed.toLowerCase(),
+        rawQuery: trimmed,
+        category: cat,
+        deep: deepFlag,
+        vaultUnlocked: vaultUnlockedRef.current,
+      };
+      activeTypePrefetchRef.current = isPrefetch;
+      setLiveSearching(isPrefetch);
+
       onBeforeSearch?.(trimmed, cat);
-      setSuggestOpen(false);
-      setActiveSuggestIdx(-1);
+      if (!isPrefetch) {
+        setSuggestOpen(false);
+        setActiveSuggestIdx(-1);
+      }
       setSearching(true);
       setSearchError(null);
       setAiRanking(null);
@@ -460,20 +494,12 @@ export function useSearch({
         if (seq !== searchSeqRef.current) return;
       }
 
-      inFlightMetaRef.current = {
-        query: trimmed.toLowerCase(),
-        rawQuery: trimmed,
-        category: cat,
-        deep: deepFlag,
-        vaultUnlocked: vaultUnlockedRef.current,
-      };
-
       // Use POST /api/search when EventSource is unavailable or for vault-scoped Adult searches
       // so Adult queries stay in the JSON body and never appear in GET query strings.
       const supportsEventSource =
         typeof window !== 'undefined' && typeof window.EventSource === 'function' && cat !== 'adult';
       if (!supportsEventSource) {
-        await runPostSearchFallback(trimmed, cat, deepFlag, seq);
+        await runPostSearchFallback(trimmed, cat, deepFlag, seq, isPrefetch);
         return;
       }
 
@@ -481,6 +507,7 @@ export function useSearch({
         q: trimmed,
         cat,
         deep: deepFlag ? 'true' : 'false',
+        ...(isPrefetch ? { prefetch: '1' } : {}),
       });
       const es = new window.EventSource(`/api/search/stream?${streamParams.toString()}`);
 
@@ -589,13 +616,25 @@ export function useSearch({
             markPaintedAfterFrame();
           }
         } else {
-          const nextPending = collectNewPendingResults(
+          // Refresh already-rendered cached rows in place (clearing "last seen N min ago") without shifting order.
+          const { nextRendered, refreshed, remainingIncoming } = refreshCachedRowsInPlace(
             latestRawResultsRef.current,
-            pendingResultsRef.current,
             batchItems,
           );
-          pendingResultsRef.current = nextPending;
-          setPendingMoreCount(nextPending.length);
+          if (refreshed) {
+            setLockedOrder((prev) => prev ?? displayedKeysRef.current);
+            latestRawResultsRef.current = nextRendered;
+            setRawResults(nextRendered);
+          }
+          if (remainingIncoming.length > 0) {
+            const nextPending = collectNewPendingResults(
+              latestRawResultsRef.current,
+              pendingResultsRef.current,
+              remainingIncoming,
+            );
+            pendingResultsRef.current = nextPending;
+            setPendingMoreCount(nextPending.length);
+          }
         }
       });
 
@@ -617,6 +656,7 @@ export function useSearch({
           pendingAiRankingRef.current = doneAi;
         } else {
           if ((!hasPaintedRows || userAcceptedUpdateRef.current) && ranking && ranking.length > 0) {
+            setLockedOrder(null);
             setAppliedRanking(ranking);
           }
           if (doneAi && !userPickedAiRef.current) {
@@ -632,7 +672,8 @@ export function useSearch({
         if (handle.isAborted()) return;
         closeStream();
         if (!receivedAnyEvent) {
-          void runPostSearchFallback(trimmed, cat, deepFlag, seq);
+          // A live search the user has since submitted no longer counts as a prefetch.
+          void runPostSearchFallback(trimmed, cat, deepFlag, seq, isPrefetch && activeTypePrefetchRef.current);
           return;
         }
         inFlightMetaRef.current = null;
@@ -643,9 +684,28 @@ export function useSearch({
     [formatFilter, sortBy, onBeforeSearch, syncUrlParams, runPostSearchFallback],
   );
 
+  // Submit from the search box. If the same search is already streaming from typing, keep it
+  // and commit it to the URL instead of asking every indexer again.
+  const submitSearch = useCallback(
+    (qText: string) => {
+      const target = { query: qText, category, deep, vaultUnlocked: vaultUnlockedRef.current };
+      if (activeTypePrefetchRef.current && canCommitLiveSearch(inFlightMetaRef.current, target)) {
+        activeTypePrefetchRef.current = false;
+        setLiveSearching(false);
+        setSuggestOpen(false);
+        setActiveSuggestIdx(-1);
+        syncUrlParams({ q: qText.trim(), cat: category, fmt: formatFilter, sort: sortBy, page: 1 });
+        return;
+      }
+      void runSearch(qText, category, deep, 1, formatFilter, sortBy);
+    },
+    [category, deep, formatFilter, sortBy, runSearch, syncUrlParams],
+  );
+
   // Instant client-side category, format, sort, and page controls
   const selectCategory = useCallback(
     (nextCat: CategoryKey, nextFmt: FormatKey) => {
+      setLockedOrder(null);
       dispatch({ type: 'SET_CATEGORY', category: nextCat, formatFilter: nextFmt });
       const trimmed = query.trim();
       if (!trimmed) return;
@@ -661,6 +721,7 @@ export function useSearch({
 
   const selectFormat = useCallback(
     (nextFmt: FormatKey) => {
+      setLockedOrder(null);
       dispatch({ type: 'SET_FORMAT', formatFilter: nextFmt });
       const trimmed = query.trim();
       if (!trimmed) return;
@@ -676,6 +737,7 @@ export function useSearch({
 
   const selectSort = useCallback(
     (nextSort: SortKey) => {
+      setLockedOrder(null);
       dispatch({ type: 'SET_SORT', sortBy: nextSort });
       const trimmed = query.trim();
       if (!trimmed) return;
@@ -763,6 +825,7 @@ export function useSearch({
 
       const { merged, added } = mergeSearchResults(latestRawResultsRef.current, incoming);
       latestRawResultsRef.current = merged;
+      setLockedOrder(null);
       setRawResults(merged);
       if (pendingResultsRef.current.length > 0) {
         const remainingPending = collectNewPendingResults(merged, [], pendingResultsRef.current);
@@ -826,6 +889,7 @@ export function useSearch({
 
     if (incomingQ) {
       if (canReuseFetchedSet(fetchedMetaRef.current, incomingQ, incomingCat, deep, vaultUnlockedRef.current)) {
+        setLockedOrder(null);
         abortIncompatibleSearch(incomingQ, incomingCat, deep, vaultUnlockedRef.current);
         return;
       }
@@ -834,6 +898,7 @@ export function useSearch({
       abortInFlightSearches();
       setRawResults([]);
       setAppliedRanking(null);
+      setLockedOrder(null);
       fetchedMetaRef.current = null;
       setFetchedMeta(null);
       setExpandedFormats([]);
@@ -951,6 +1016,47 @@ export function useSearch({
       suggestAbortRef.current?.abort();
     };
   }, [dispatchReq, query, vaultUnlocked]);
+
+  // Cancel a running live search only when the user changes what is being searched. Suggestion,
+  // focus and filter changes must not touch it. Runs before the trigger below.
+  useEffect(() => {
+    if (activeTypePrefetchRef.current) {
+      abortIncompatibleSearch(query, category, deep, vaultUnlockedRef.current);
+    }
+  }, [query, category, deep, abortIncompatibleSearch]);
+
+  // P14 Step 4: debounced search while typing (400ms, prefetch=1 so it stays out of search_logs).
+  // Respects save-data/slow connections, Adult GET isolation, and active suggestion navigation.
+  useEffect(() => {
+    const canLiveSearch = shouldTriggerLiveSearch({
+      query,
+      category,
+      suggestOpen,
+      activeSuggestIdx,
+      suggestions,
+      lastFetchedQuery: fetchedMetaRef.current?.query ?? null,
+      lastInFlightQuery: inFlightMetaRef.current?.query ?? null,
+      skipForNetwork: shouldSkipLiveSearchForNetwork(),
+    });
+    if (!canLiveSearch) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      const { formatFilter: curFmt } = activeFilterRef.current;
+      void runSearch(query, category, deep, 1, curFmt, 'smart', false, true);
+    }, LIVE_SEARCH_DEBOUNCE_MS);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    query,
+    category,
+    deep,
+    suggestOpen,
+    activeSuggestIdx,
+    suggestions,
+    runSearch,
+  ]);
 
   // 180ms prefetch when navigating suggestions via arrow keys
   useEffect(() => {
@@ -1085,7 +1191,7 @@ export function useSearch({
       setGrabbingMap((prev) => ({ ...prev, [item.guid]: true }));
       setGrabNotice(null);
       try {
-        await arrGrabMutation({
+        const res = await arrGrabMutation({
           guid: item.guid,
           title: item.title,
           download_url: item.download_url,
@@ -1096,7 +1202,12 @@ export function useSearch({
           target,
         }).unwrap();
         setGrabbedMap((prev) => ({ ...prev, [item.guid]: true }));
-        setGrabNotice(`Sent "${item.title}" to ${target}.`);
+        // The server's message says whether the *arr app actually took the release.
+        const serverMsg =
+          res && typeof res === 'object' && 'message' in res && typeof res.message === 'string'
+            ? res.message
+            : '';
+        setGrabNotice(serverMsg || `Sent "${item.title}" to ${target}.`);
       } catch (err) {
         const msg =
           err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
@@ -1124,6 +1235,7 @@ export function useSearch({
     activeSuggestIdx,
     setActiveSuggestIdx,
     results,
+    filteredResults: filteredSortedResults,
     rawResultCount: rawResults.length,
     pendingMoreCount,
     resultsCategory,
@@ -1131,6 +1243,8 @@ export function useSearch({
     totalFound,
     hasSearched,
     searching,
+    liveSearching: searching && liveSearching,
+    submitSearch,
     expandingFormat,
     formatExpanded: expandedFormats.includes(effectiveFormat),
     searchError,

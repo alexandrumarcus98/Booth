@@ -880,6 +880,201 @@
         "title": "LibraryOverviewResponse",
         "type": "object"
       },
+      "LibrarySubtitleOut": {
+        "properties": {
+          "file_id": {
+            "title": "File Id",
+            "type": "integer"
+          },
+          "fps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "match": {
+            "default": 0,
+            "title": "Match",
+            "type": "integer"
+          },
+          "release": {
+            "title": "Release",
+            "type": "string"
+          },
+          "saved": {
+            "default": false,
+            "title": "Saved",
+            "type": "boolean"
+          },
+          "srt_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Srt Url"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "vtt_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vtt Url"
+          }
+        },
+        "required": [
+          "file_id",
+          "language",
+          "release"
+        ],
+        "title": "LibrarySubtitleOut",
+        "type": "object"
+      },
+      "LibrarySubtitleSaveIn": {
+        "properties": {
+          "file_id": {
+            "minimum": 1.0,
+            "title": "File Id",
+            "type": "integer"
+          },
+          "fps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps"
+          },
+          "language": {
+            "default": "",
+            "maxLength": 20,
+            "title": "Language",
+            "type": "string"
+          },
+          "release": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Release",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 120,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id",
+          "token"
+        ],
+        "title": "LibrarySubtitleSaveIn",
+        "type": "object"
+      },
+      "LibrarySubtitlesResponse": {
+        "properties": {
+          "daily_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Left"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "episode": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode"
+          },
+          "file_name": {
+            "default": "",
+            "title": "File Name",
+            "type": "string"
+          },
+          "hidden": {
+            "default": 0,
+            "title": "Hidden",
+            "type": "integer"
+          },
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/LibrarySubtitleOut"
+            },
+            "title": "Hits",
+            "type": "array"
+          },
+          "online_error": {
+            "default": false,
+            "title": "Online Error",
+            "type": "boolean"
+          },
+          "saved": {
+            "items": {
+              "$ref": "#/components/schemas/LibrarySubtitleOut"
+            },
+            "title": "Saved",
+            "type": "array"
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "LibrarySubtitlesResponse",
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "password": {
@@ -1574,6 +1769,13 @@
             "title": "Results",
             "type": "array"
           },
+          "series_groups": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesGroup"
+            },
+            "title": "Series Groups",
+            "type": "array"
+          },
           "skipped_indexers": {
             "items": {
               "type": "string"
@@ -1658,6 +1860,28 @@
             ],
             "title": "Best Source"
           },
+          "cached_age_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Age Minutes"
+          },
+          "cached_seen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Seen At"
+          },
           "can_grab": {
             "default": true,
             "title": "Can Grab",
@@ -1689,6 +1913,28 @@
             ],
             "title": "Download Url"
           },
+          "episode": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode"
+          },
+          "episode_end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode End"
+          },
           "guid": {
             "title": "Guid",
             "type": "string"
@@ -1712,6 +1958,11 @@
               }
             ],
             "title": "Info Hash"
+          },
+          "is_pack": {
+            "default": false,
+            "title": "Is Pack",
+            "type": "boolean"
           },
           "leechers": {
             "title": "Leechers",
@@ -1805,9 +2056,42 @@
             ],
             "title": "Res"
           },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season"
+          },
           "seeders": {
             "title": "Seeders",
             "type": "integer"
+          },
+          "show_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Key"
           },
           "size": {
             "title": "Size",
@@ -1822,6 +2106,13 @@
               "type": "string"
             },
             "title": "Sources",
+            "type": "array"
+          },
+          "subtitle_langs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Subtitle Langs",
             "type": "array"
           },
           "title": {
@@ -1895,6 +2186,74 @@
           "suggestions"
         ],
         "title": "SearchSuggestionsResponse",
+        "type": "object"
+      },
+      "SeriesGroup": {
+        "properties": {
+          "best_resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Resolution"
+          },
+          "seasons": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesSeasonGroup"
+            },
+            "title": "Seasons",
+            "type": "array"
+          },
+          "show_key": {
+            "title": "Show Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total_releases": {
+            "default": 0,
+            "title": "Total Releases",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "show_key",
+          "title"
+        ],
+        "title": "SeriesGroup",
+        "type": "object"
+      },
+      "SeriesSeasonGroup": {
+        "properties": {
+          "episodes": {
+            "items": {
+              "$ref": "#/components/schemas/SearchResultItem"
+            },
+            "title": "Episodes",
+            "type": "array"
+          },
+          "packs": {
+            "items": {
+              "$ref": "#/components/schemas/SearchResultItem"
+            },
+            "title": "Packs",
+            "type": "array"
+          },
+          "season": {
+            "title": "Season",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "season"
+        ],
+        "title": "SeriesSeasonGroup",
         "type": "object"
       },
       "ServiceStatus": {
@@ -2442,6 +2801,60 @@
         "title": "StreamManifestResponse",
         "type": "object"
       },
+      "SubtitleHitOut": {
+        "properties": {
+          "ai_translated": {
+            "default": false,
+            "title": "Ai Translated",
+            "type": "boolean"
+          },
+          "downloads": {
+            "default": 0,
+            "title": "Downloads",
+            "type": "integer"
+          },
+          "file_id": {
+            "title": "File Id",
+            "type": "integer"
+          },
+          "fps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps"
+          },
+          "hearing_impaired": {
+            "default": false,
+            "title": "Hearing Impaired",
+            "type": "boolean"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "release": {
+            "title": "Release",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id",
+          "language",
+          "release",
+          "url"
+        ],
+        "title": "SubtitleHitOut",
+        "type": "object"
+      },
       "SubtitleListResponse": {
         "properties": {
           "extracting": {
@@ -2461,6 +2874,26 @@
           "tracks"
         ],
         "title": "SubtitleListResponse",
+        "type": "object"
+      },
+      "SubtitleSearchResponse": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/SubtitleHitOut"
+            },
+            "title": "Hits",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "SubtitleSearchResponse",
         "type": "object"
       },
       "SubtitleTrack": {
@@ -2650,6 +3083,17 @@
           "eta_seconds": {
             "title": "Eta Seconds",
             "type": "integer"
+          },
+          "file_warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Warning"
           },
           "hash": {
             "title": "Hash",
@@ -5009,6 +5453,495 @@
         "tags": [
           "4K Theater Streaming",
           "4K Theater Streaming"
+        ]
+      }
+    },
+    "/api/subtitles/file/{file_id}.srt": {
+      "get": {
+        "operationId": "get_subtitle_file_srt",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "t",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 120,
+              "title": "T",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Subtitle File Srt",
+        "tags": [
+          "Subtitles"
+        ]
+      }
+    },
+    "/api/subtitles/file/{file_id}.vtt": {
+      "get": {
+        "operationId": "get_subtitle_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "t",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 120,
+              "title": "T",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Subtitle File",
+        "tags": [
+          "Subtitles"
+        ]
+      }
+    },
+    "/api/subtitles/library/{item_id}": {
+      "get": {
+        "operationId": "library_subtitles",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "season",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 99,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          },
+          {
+            "in": "query",
+            "name": "episode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 999,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Episode"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2100,
+                  "minimum": 1888,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "maxLength": 40,
+              "title": "Lang",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "loose",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Loose",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibrarySubtitlesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Library Subtitles",
+        "tags": [
+          "Subtitles"
+        ]
+      }
+    },
+    "/api/subtitles/library/{item_id}/file/{file_id}.srt": {
+      "get": {
+        "operationId": "library_subtitle_srt",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Library Subtitle Srt",
+        "tags": [
+          "Subtitles"
+        ]
+      }
+    },
+    "/api/subtitles/library/{item_id}/file/{file_id}.vtt": {
+      "get": {
+        "operationId": "library_subtitle_vtt",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Library Subtitle Vtt",
+        "tags": [
+          "Subtitles"
+        ]
+      }
+    },
+    "/api/subtitles/library/{item_id}/save": {
+      "post": {
+        "operationId": "save_library_subtitle",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibrarySubtitleSaveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibrarySubtitleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Library Subtitle",
+        "tags": [
+          "Subtitles"
+        ]
+      }
+    },
+    "/api/subtitles/search": {
+      "get": {
+        "operationId": "search_subtitles",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "maxLength": 300,
+              "minLength": 1,
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "season",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 99,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
+            }
+          },
+          {
+            "in": "query",
+            "name": "episode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 999,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Episode"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2100,
+                  "minimum": 1888,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "maxLength": 40,
+              "title": "Lang",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubtitleSearchResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Subtitles",
+        "tags": [
+          "Subtitles"
         ]
       }
     },

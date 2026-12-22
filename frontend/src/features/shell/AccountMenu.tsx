@@ -9,9 +9,8 @@ interface AccountMenuProps {
   loggingOut: boolean;
   onCloseMenu: () => void;
   onOpenVault: () => void;
-  onOpenHistory: () => void;
-  onOpenPasskeys: () => void;
   onOpenSettings: () => void;
+  onNavigate: (tab: 'maintenance' | 'admin' | 'account') => void;
   onLogout: () => void;
 }
 
@@ -26,9 +25,8 @@ export function AccountMenu({
   loggingOut,
   onCloseMenu,
   onOpenVault,
-  onOpenHistory,
-  onOpenPasskeys,
   onOpenSettings,
+  onNavigate,
   onLogout,
 }: AccountMenuProps) {
   return (
@@ -49,12 +47,17 @@ export function AccountMenu({
       >
         {vaultUnlocked ? 'Vault (unlocked)' : 'Unlock vault'}
       </button>
-      <button type="button" className="ws-menu-item" onClick={onOpenHistory}>
-        History
+      <button type="button" className="ws-menu-item" onClick={() => onNavigate('account')}>
+        Account
       </button>
-      <button type="button" className="ws-menu-item" onClick={onOpenPasskeys}>
-        Passkeys
+      <button type="button" className="ws-menu-item" onClick={() => onNavigate('maintenance')}>
+        Health
       </button>
+      {isAdmin && (
+        <button type="button" className="ws-menu-item" onClick={() => onNavigate('admin')}>
+          Admin
+        </button>
+      )}
       {isAdmin && (
         <button type="button" className="ws-menu-item" onClick={onOpenSettings}>
           Settings

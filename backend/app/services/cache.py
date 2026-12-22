@@ -104,6 +104,15 @@ class SearchMemoryCache:
             del self._cache[key]
         self._cache[key] = (time.time(), data)
 
+    def set_stale(self, key: Any, data: Any) -> None:
+        """Insert a pre-warmed entry as stale so SWR serves it immediately while refreshing live."""
+        while len(self._cache) >= self.max_entries and key not in self._cache:
+            oldest_key = next(iter(self._cache))
+            del self._cache[oldest_key]
+        if key in self._cache:
+            del self._cache[key]
+        self._cache[key] = (time.time() - self.fresh_ttl - 1.0, data)
+
     def clear(self) -> None:
         self._cache.clear()
         self._refreshing_keys.clear()

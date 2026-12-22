@@ -10,14 +10,15 @@ from sqlalchemy import delete
 from backend.app.config import settings
 from backend.app.database import AsyncSessionLocal
 from backend.app.models import AuditLog, SearchLog, utcnow
+from backend.app.services.release_cache import prune_release_cache
 
 logger = logging.getLogger("muuvies.retention")
 
 
 async def prune_old_logs(now: datetime | None = None) -> dict[str, int]:
-    """Delete rows older than *_RETENTION_DAYS (0 disables that table). Returns deleted counts."""
+    """Delete rows older than *_RETENTION_DAYS (0 disables that table) and prune release_cache."""
     current = now or utcnow()
-    counts = {"audit_logs": 0, "search_logs": 0}
+    counts = {"audit_logs": 0, "search_logs": 0, "release_cache": 0}
     windows = (
         ("audit_logs", AuditLog, int(settings.AUDIT_LOG_RETENTION_DAYS or 0)),
         ("search_logs", SearchLog, int(settings.SEARCH_LOG_RETENTION_DAYS or 0)),
@@ -30,7 +31,13 @@ async def prune_old_logs(now: datetime | None = None) -> dict[str, int]:
             result = await db.execute(delete(model).where(model.created_at < cutoff))
             counts[name] = int(getattr(result, "rowcount", 0) or 0)
         await db.commit()
-    logger.info("log retention pruned audit_logs=%d search_logs=%d", counts["audit_logs"], counts["search_logs"])
+    counts["release_cache"] = await prune_release_cache(now=current)
+    logger.info(
+        "log retention pruned audit_logs=%d search_logs=%d release_cache=%d",
+        counts["audit_logs"],
+        counts["search_logs"],
+        counts["release_cache"],
+    )
     return counts
 
 

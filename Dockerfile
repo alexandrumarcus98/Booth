@@ -7,7 +7,7 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store pnpm install
 COPY frontend/ ./
 RUN pnpm build
 
-FROM ghcr.io/astral-sh/uv:0.13.13 AS uv-bin
+FROM ghcr.io/astral-sh/uv:0.13.16 AS uv-bin
 
 FROM python:3.15-slim-trixie
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ApiError, apiFetch } from '@/lib/api';
-import { prefersReducedMotion } from '@/motion/gsap';
+import { prefersReducedMotion } from '@/motion/reducedMotion';
 import type {
   MediaPreviewInfo,
   MediaPreviewResponse,
