@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canCommitLiveSearch,
   isNavigatingSuggestionPrefix,
   shouldTriggerLiveSearch,
 } from './liveSearch';
@@ -52,5 +53,21 @@ describe('shouldTriggerLiveSearch', () => {
     ).toBe(false);
     expect(shouldTriggerLiveSearch({ ...base, lastFetchedQuery: 'dune' })).toBe(false);
     expect(shouldTriggerLiveSearch({ ...base, lastInFlightQuery: 'dune' })).toBe(false);
+  });
+});
+
+describe('canCommitLiveSearch', () => {
+  const inFlight = { query: 'dune', category: 'all' as const, deep: false, vaultUnlocked: false };
+
+  it('reuses the running live search when the submitted search is the same', () => {
+    expect(canCommitLiveSearch(inFlight, { ...inFlight, query: ' Dune ' })).toBe(true);
+  });
+
+  it('starts a new search when nothing is running or anything differs', () => {
+    expect(canCommitLiveSearch(null, inFlight)).toBe(false);
+    expect(canCommitLiveSearch(inFlight, { ...inFlight, query: 'dune two' })).toBe(false);
+    expect(canCommitLiveSearch(inFlight, { ...inFlight, category: 'movies' })).toBe(false);
+    expect(canCommitLiveSearch(inFlight, { ...inFlight, deep: true })).toBe(false);
+    expect(canCommitLiveSearch(inFlight, { ...inFlight, vaultUnlocked: true })).toBe(false);
   });
 });

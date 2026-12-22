@@ -66,3 +66,24 @@ export function shouldTriggerLiveSearch({
   if (lower === lastFetchedQuery || lower === lastInFlightQuery) return false;
   return true;
 }
+
+export interface LiveSearchTarget {
+  query: string;
+  category: CategoryKey;
+  deep: boolean;
+  vaultUnlocked: boolean;
+}
+
+/** True when a submitted search is the live search already running, so it can be kept instead of restarted. */
+export function canCommitLiveSearch(
+  inFlight: LiveSearchTarget | null,
+  submitted: LiveSearchTarget,
+): boolean {
+  if (!inFlight) return false;
+  return (
+    inFlight.query === submitted.query.trim().toLowerCase() &&
+    inFlight.category === submitted.category &&
+    inFlight.deep === submitted.deep &&
+    inFlight.vaultUnlocked === submitted.vaultUnlocked
+  );
+}

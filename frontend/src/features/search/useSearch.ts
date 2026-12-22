@@ -28,6 +28,7 @@ import {
   sortWithDisplayLock,
 } from './release';
 import {
+  canCommitLiveSearch,
   LIVE_SEARCH_DEBOUNCE_MS,
   shouldSkipLiveSearchForNetwork,
   shouldTriggerLiveSearch,
@@ -207,6 +208,8 @@ export function useSearch({
   const [resultsCategory, setResultsCategory] = useState<string>('all');
   const [hasSearched, setHasSearched] = useState(false);
   const [searching, setSearching] = useState(false);
+  // The running search was started by typing, not submitted.
+  const [liveSearching, setLiveSearching] = useState(false);
   const [expandingFormat, setExpandingFormat] = useState(false);
   const [expandedFormats, setExpandedFormats] = useState<FormatKey[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -464,6 +467,17 @@ export function useSearch({
       setLockedOrder(null);
       const seq = ++searchSeqRef.current;
 
+      // Set before any await so an edit can tell which search is running.
+      inFlightMetaRef.current = {
+        query: trimmed.toLowerCase(),
+        rawQuery: trimmed,
+        category: cat,
+        deep: deepFlag,
+        vaultUnlocked: vaultUnlockedRef.current,
+      };
+      activeTypePrefetchRef.current = isPrefetch;
+      setLiveSearching(isPrefetch);
+
       onBeforeSearch?.(trimmed, cat);
       if (!isPrefetch) {
         setSuggestOpen(false);
@@ -479,15 +493,6 @@ export function useSearch({
         await prevSearch.settled;
         if (seq !== searchSeqRef.current) return;
       }
-
-      inFlightMetaRef.current = {
-        query: trimmed.toLowerCase(),
-        rawQuery: trimmed,
-        category: cat,
-        deep: deepFlag,
-        vaultUnlocked: vaultUnlockedRef.current,
-      };
-      activeTypePrefetchRef.current = isPrefetch;
 
       // Use POST /api/search when EventSource is unavailable or for vault-scoped Adult searches
       // so Adult queries stay in the JSON body and never appear in GET query strings.
@@ -667,7 +672,8 @@ export function useSearch({
         if (handle.isAborted()) return;
         closeStream();
         if (!receivedAnyEvent) {
-          void runPostSearchFallback(trimmed, cat, deepFlag, seq);
+          // A live search the user has since submitted no longer counts as a prefetch.
+          void runPostSearchFallback(trimmed, cat, deepFlag, seq, isPrefetch && activeTypePrefetchRef.current);
           return;
         }
         inFlightMetaRef.current = null;
@@ -676,6 +682,24 @@ export function useSearch({
       };
     },
     [formatFilter, sortBy, onBeforeSearch, syncUrlParams, runPostSearchFallback],
+  );
+
+  // Submit from the search box. If the same search is already streaming from typing, keep it
+  // and commit it to the URL instead of asking every indexer again.
+  const submitSearch = useCallback(
+    (qText: string) => {
+      const target = { query: qText, category, deep, vaultUnlocked: vaultUnlockedRef.current };
+      if (activeTypePrefetchRef.current && canCommitLiveSearch(inFlightMetaRef.current, target)) {
+        activeTypePrefetchRef.current = false;
+        setLiveSearching(false);
+        setSuggestOpen(false);
+        setActiveSuggestIdx(-1);
+        syncUrlParams({ q: qText.trim(), cat: category, fmt: formatFilter, sort: sortBy, page: 1 });
+        return;
+      }
+      void runSearch(qText, category, deep, 1, formatFilter, sortBy);
+    },
+    [category, deep, formatFilter, sortBy, runSearch, syncUrlParams],
   );
 
   // Instant client-side category, format, sort, and page controls
@@ -993,6 +1017,14 @@ export function useSearch({
     };
   }, [dispatchReq, query, vaultUnlocked]);
 
+  // Cancel a running live search only when the user changes what is being searched. Suggestion,
+  // focus and filter changes must not touch it. Runs before the trigger below.
+  useEffect(() => {
+    if (activeTypePrefetchRef.current) {
+      abortIncompatibleSearch(query, category, deep, vaultUnlockedRef.current);
+    }
+  }, [query, category, deep, abortIncompatibleSearch]);
+
   // P14 Step 4: debounced search while typing (400ms, prefetch=1 so it stays out of search_logs).
   // Respects save-data/slow connections, Adult GET isolation, and active suggestion navigation.
   useEffect(() => {
@@ -1012,17 +1044,10 @@ export function useSearch({
 
     const timer = window.setTimeout(() => {
       const { formatFilter: curFmt } = activeFilterRef.current;
-      activeTypePrefetchRef.current = true;
       void runSearch(query, category, deep, 1, curFmt, 'smart', false, true);
     }, LIVE_SEARCH_DEBOUNCE_MS);
 
-    return () => {
-      window.clearTimeout(timer);
-      if (activeTypePrefetchRef.current) {
-        activeTypePrefetchRef.current = false;
-        searchAbortRef.current?.abort();
-      }
-    };
+    return () => window.clearTimeout(timer);
   }, [
     query,
     category,
@@ -1218,6 +1243,8 @@ export function useSearch({
     totalFound,
     hasSearched,
     searching,
+    liveSearching: searching && liveSearching,
+    submitSearch,
     expandingFormat,
     formatExpanded: expandedFormats.includes(effectiveFormat),
     searchError,

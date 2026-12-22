@@ -159,7 +159,7 @@ export default function SearchView({
         formatFilter={search.formatFilter}
         sortBy={search.sortBy}
         deep={search.deep}
-        searching={search.searching}
+        searching={search.searching && !search.liveSearching}
         searchError={search.searchError}
         aiError={search.aiError}
         suggestions={search.suggestions}
@@ -174,8 +174,7 @@ export default function SearchView({
         onSelectSort={(sort) => search.selectSort(sort)}
         onToggleDeep={(nextDeep) => search.dispatch({ type: 'SET_DEEP', deep: nextDeep })}
         onSubmitSearch={(overrideQuery) => {
-          const targetQ = overrideQuery ?? search.query;
-          void search.runSearch(targetQ, search.category, search.deep, 1, search.formatFilter, search.sortBy);
+          search.submitSearch(overrideQuery ?? search.query);
         }}
         onClearSearch={search.clearSearch}
       />
