@@ -14,13 +14,13 @@
 
 @layer base {
   ::selection {
-    background: color-mix(in srgb, var(--bp-accent) 32%, transparent);
+    background: color-mix(in srgb, var(--bp-primary) 28%, transparent);
     color: var(--bp-ink);
   }
 
   html {
-    accent-color: var(--bp-accent);
-    caret-color: var(--bp-accent);
+    accent-color: var(--bp-primary);
+    caret-color: var(--bp-primary);
     scrollbar-color: var(--bp-field) transparent;
     scrollbar-gutter: stable;
   }

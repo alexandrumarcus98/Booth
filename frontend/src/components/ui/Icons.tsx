@@ -4,13 +4,22 @@ import {
   Bell,
   Check,
   ChevronDown,
+  ChevronLeft,
   CirclePlay,
+  Clapperboard,
   Copy,
   Download,
   Ellipsis,
+  Film,
+  Gamepad2,
   HardDrive,
+  House,
   Info,
+  LayoutGrid,
+  Library,
   List,
+  Lock,
+  LockOpen,
   Menu,
   Moon,
   PanelLeft,
@@ -24,6 +33,8 @@ import {
   Sun,
   Trash2,
   TriangleAlert,
+  Tv,
+  UserRound,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -68,3 +79,14 @@ export const RefreshIcon = wrap(RefreshCw);
 export const TrashIcon = wrap(Trash2);
 export const HardDriveIcon = wrap(HardDrive);
 export const AlertIcon = wrap(TriangleAlert);
+export const BrandIcon = wrap(Clapperboard);
+export const HomeIcon = wrap(House);
+export const LibraryIcon = wrap(Library);
+export const LockIcon = wrap(Lock);
+export const UnlockIcon = wrap(LockOpen);
+export const UserIcon = wrap(UserRound);
+export const GridIcon = wrap(LayoutGrid);
+export const FilmIcon = wrap(Film);
+export const TvIcon = wrap(Tv);
+export const GamepadIcon = wrap(Gamepad2);
+export const BackIcon = wrap(ChevronLeft);

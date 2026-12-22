@@ -458,6 +458,25 @@ async def lookup_media_preview(title: str, category: str = "all") -> dict[str, A
     return payload
 
 
+async def lookup_show_poster(title: str, year: int | None = None) -> str | None:
+    """Return a TMDB poster filename for a TV show by title (and optional first-air year), or None."""
+    key = (settings.TMDB_READ_ONLY_API_KEY or "").strip()
+    clean = title.strip()
+    if not key or len(clean) < 2 or is_blocked_adult_query(clean, "tv"):
+        return None
+    parsed = ParsedMediaQuery(title=clean, year=year or None, kind="tv")
+    headers, base_params = _tmdb_auth(key)
+    try:
+        results = await _search_tmdb(parsed, headers, base_params, include_year=True)
+        if not results and parsed.year:
+            results = await _search_tmdb(parsed, headers, base_params, include_year=False)
+    except Exception as exc:
+        logger.debug("TMDB show poster search failed: %s", type(exc).__name__)
+        return None
+    best = _pick_best_tmdb_candidate(results, parsed)
+    return _clean_tmdb_filename(best.get("poster_path")) if best else None
+
+
 def is_valid_tmdb_filename(filename: str) -> bool:
     return bool(_IMAGE_FILE_RE.fullmatch((filename or "").strip()))
 

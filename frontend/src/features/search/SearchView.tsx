@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CloseIcon, DensityIcon, LoadingBar, VirtualWindowList } from '@/components/ui';
 import { useStaggerIn } from '@/motion/useStaggerIn';
 import type { SearchResultItem } from '@/types/api';
@@ -6,6 +6,9 @@ import { HoverPreviewCard } from './HoverPreviewCard';
 import { PreviewLightbox } from './PreviewLightbox';
 import { ReleaseDetailModal } from './ReleaseDetailModal';
 import { ResultRow } from './ResultRow';
+import { SubtitleFinder } from './SubtitleFinder';
+import { SeriesGroupCard } from './SeriesGroupCard';
+import { groupSeries } from './seriesGroups';
 import { SearchFilters } from './SearchFilters';
 import {
   canExpandFormat,
@@ -16,7 +19,7 @@ import {
   mediaToLightboxImages,
   SORT_OPTIONS,
 } from './release';
-import type { LightboxState, SearchViewProps } from './types';
+import type { CategoryKey, LightboxState, SearchViewProps } from './types';
 import { usePreviews } from './usePreviews';
 import { useSearch } from './useSearch';
 
@@ -52,7 +55,7 @@ export default function SearchView({
   const resultsRef = useRef<HTMLDivElement | null>(null);
 
   // Use a ref for category inside usePreviews to avoid circular hook initialization order.
-  const categoryRef = useRef<'all' | 'movies' | 'tv' | 'adult'>('all');
+  const categoryRef = useRef<CategoryKey>('all');
   const previews = usePreviews(vaultUnlocked, categoryRef);
   const { clearVaultPreviews, resetOnBeforeSearch, resetOnClearSearch } = previews;
 
@@ -94,24 +97,60 @@ export default function SearchView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const renderResultRow = (item: SearchResultItem) => (
+    <ResultRow
+      item={item}
+      category={search.category}
+      resultsCategory={search.resultsCategory}
+      vaultUnlocked={vaultUnlocked}
+      compact={compact}
+      isRecommended={search.aiRanking?.recommended_guid === item.guid}
+      recommendationReason={search.aiRanking?.recommendation_reason ?? undefined}
+      isGrabbing={Boolean(search.grabbingMap[item.guid])}
+      isGrabbed={Boolean(search.grabbedMap[item.guid] || item.already_grabbed)}
+      previewsByGuid={previews.previewsByGuid}
+      previewLoading={previews.previewLoading}
+      previewErrors={previews.previewErrors}
+      expandedPreviewGuid={previews.expandedPreviewGuid}
+      mediaPreviewsByKey={previews.mediaPreviewsByKey}
+      mediaLoadingKeys={previews.mediaLoadingKeys}
+      expandedMediaRow={previews.expandedMediaRow}
+      onScheduleHoverPreview={previews.scheduleHoverPreview}
+      onScheduleHoverClose={previews.scheduleHoverClose}
+      onPrefetchManifest={onPrefetchManifest}
+      onOpenPlayer={onOpenPlayer}
+      onLoadPreview={previews.handleLoadPreview}
+      onToggleMediaFrames={previews.handleToggleMediaFrames}
+      onQuickGrab={search.handleQuickGrab}
+      onArrGrab={search.handleArrGrab}
+      onOpenDetail={(target, resultsCat) => {
+        setDetailCategory(resultsCat);
+        setDetailItem(target);
+      }}
+      onOpenLightbox={setLightbox}
+    />
+  );
+
+  const seriesView = useMemo(
+    () => (search.category === 'tv' ? groupSeries(search.filteredResults) : null),
+    [search.category, search.filteredResults],
+  );
+  const showSeriesGroups = Boolean(seriesView && seriesView.groups.length > 0);
+
   const recommendDisabled = useMemo(
-    () => search.category.toLowerCase() === 'adult' || search.results.length === 0 || search.aiLoading,
+    () =>
+      search.category === 'adult' || search.category === 'games' || search.results.length === 0 || search.aiLoading,
     [search.category, search.results.length, search.aiLoading],
   );
 
   return (
     <section ref={searchRootRef} className="bp-container" aria-label="Search">
       <LoadingBar active={search.searching || search.expandingFormat} />
-      <header className="ws-page-head">
-        <div>
-          <nav className="ws-breadcrumb" aria-label="Breadcrumb">
-            <span>Muuvies</span>
-            <span aria-hidden="true">/</span>
-            <span>Search &amp; Home</span>
-          </nav>
-          <h1 className="ws-page-heading">Media Discovery &amp; Library</h1>
-        </div>
-      </header>
+      {(search.searching || search.results.length > 0) && search.query.trim() && (
+        <header className="ws-page-head">
+          <h1 className="ws-page-heading">Results for &ldquo;{search.query.trim()}&rdquo;</h1>
+        </header>
+      )}
 
       <SearchFilters
         vaultUnlocked={vaultUnlocked}
@@ -120,7 +159,7 @@ export default function SearchView({
         formatFilter={search.formatFilter}
         sortBy={search.sortBy}
         deep={search.deep}
-        searching={search.searching}
+        searching={search.searching && !search.liveSearching}
         searchError={search.searchError}
         aiError={search.aiError}
         suggestions={search.suggestions}
@@ -135,8 +174,7 @@ export default function SearchView({
         onSelectSort={(sort) => search.selectSort(sort)}
         onToggleDeep={(nextDeep) => search.dispatch({ type: 'SET_DEEP', deep: nextDeep })}
         onSubmitSearch={(overrideQuery) => {
-          const targetQ = overrideQuery ?? search.query;
-          void search.runSearch(targetQ, search.category, search.deep, 1, search.formatFilter, search.sortBy);
+          search.submitSearch(overrideQuery ?? search.query);
         }}
         onClearSearch={search.clearSearch}
       />
@@ -196,8 +234,10 @@ export default function SearchView({
                 disabled={recommendDisabled}
                 onClick={() => void search.handleRecommendOne()}
                 title={
-                  search.category.toLowerCase() === 'adult'
+                  search.category === 'adult'
                     ? 'AI pick is disabled for Adult category'
+                    : search.category === 'games'
+                      ? 'AI pick is for movies and series'
                     : 'Pick the best release from the top 15'
                 }
               >
@@ -236,6 +276,11 @@ export default function SearchView({
                   {qMedia.overview && (
                     <p className="ws-media-overview">{qMedia.overview}</p>
                   )}
+                  <SubtitleFinder
+                    title={qMedia.title}
+                    year={qMedia.year ? Number(qMedia.year) : null}
+                    mediaType={qMedia.media_type}
+                  />
                 </div>
               </div>
               {qMedia.frames.length > 0 && (
@@ -287,6 +332,31 @@ export default function SearchView({
                 </button>
               )}
             </div>
+          ) : showSeriesGroups && seriesView ? (
+            <>
+              <div className="bp-series-list">
+                {seriesView.groups.map((group, idx) => (
+                  <SeriesGroupCard
+                    key={group.showKey}
+                    group={group}
+                    defaultOpen={idx === 0}
+                    renderRow={renderResultRow}
+                  />
+                ))}
+              </div>
+              {seriesView.ungrouped.length > 0 && (
+                <>
+                  <h2 className="bp-section-title" style={{ margin: '20px 0 8px' }}>
+                    Other releases
+                  </h2>
+                  <div className={`ws-result-table${compact ? ' is-compact' : ''}`} role="list">
+                    {seriesView.ungrouped.map((item) => (
+                      <Fragment key={item.guid}>{renderResultRow(item)}</Fragment>
+                    ))}
+                  </div>
+                </>
+              )}
+            </>
           ) : (
             <div ref={resultsRef} className={`ws-result-table${compact ? ' is-compact' : ''}`} role="list">
               <div className="ws-result-headrow" aria-hidden="true">
@@ -300,44 +370,12 @@ export default function SearchView({
                 items={search.results}
                 getItemKey={(item) => item.guid}
                 estimateSize={compact ? 58 : 76}
-                renderItem={(item) => (
-                  <ResultRow
-                    item={item}
-                    category={search.category}
-                    resultsCategory={search.resultsCategory}
-                    vaultUnlocked={vaultUnlocked}
-                    compact={compact}
-                    isRecommended={search.aiRanking?.recommended_guid === item.guid}
-                    recommendationReason={search.aiRanking?.recommendation_reason ?? undefined}
-                    isGrabbing={Boolean(search.grabbingMap[item.guid])}
-                    isGrabbed={Boolean(search.grabbedMap[item.guid] || item.already_grabbed)}
-                    previewsByGuid={previews.previewsByGuid}
-                    previewLoading={previews.previewLoading}
-                    previewErrors={previews.previewErrors}
-                    expandedPreviewGuid={previews.expandedPreviewGuid}
-                    mediaPreviewsByKey={previews.mediaPreviewsByKey}
-                    mediaLoadingKeys={previews.mediaLoadingKeys}
-                    expandedMediaRow={previews.expandedMediaRow}
-                    onScheduleHoverPreview={previews.scheduleHoverPreview}
-                    onScheduleHoverClose={previews.scheduleHoverClose}
-                    onPrefetchManifest={onPrefetchManifest}
-                    onOpenPlayer={onOpenPlayer}
-                    onLoadPreview={previews.handleLoadPreview}
-                    onToggleMediaFrames={previews.handleToggleMediaFrames}
-                    onQuickGrab={search.handleQuickGrab}
-                    onArrGrab={search.handleArrGrab}
-                    onOpenDetail={(target, resultsCat) => {
-                      setDetailCategory(resultsCat);
-                      setDetailItem(target);
-                    }}
-                    onOpenLightbox={setLightbox}
-                  />
-                )}
+                renderItem={renderResultRow}
               />
             </div>
           )}
 
-          {search.totalPages > 1 && (
+          {search.totalPages > 1 && !showSeriesGroups && (
             <div className="ws-pager">
               <button
                 type="button"

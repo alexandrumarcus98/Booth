@@ -20,7 +20,7 @@ import {
   type ResendVerificationFormValues,
 } from '@/lib/schemas';
 import type { AuthActionResponse, ThemeMode } from '@/types/api';
-import { MoonIcon, SunIcon } from '@/components/ui';
+import { BrandIcon, MoonIcon, SunIcon } from '@/components/ui';
 import '@/styles/auth.scss';
 
 export type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
@@ -413,7 +413,7 @@ export default function AuthPage({
         ? 'Reset your password'
         : mode === 'reset'
           ? 'Choose a new password'
-          : 'Sign in to Muuvies';
+          : 'Sign in to Booth';
 
   const subtitle =
     mode === 'register'
@@ -422,7 +422,7 @@ export default function AuthPage({
         ? 'We will email you a link. It works for 30 minutes.'
         : mode === 'reset'
           ? 'At least 8 characters.'
-          : 'Access your private cinema workspace.';
+          : 'Your private cinema hub for discovery, grabbing, and direct streaming.';
 
   const submitLabel = loading
     ? 'Submitting…'
@@ -438,8 +438,10 @@ export default function AuthPage({
     <div className="auth-page">
       <header className="auth-topbar">
         <a href="/" className="bp-brand auth-brand">
-          <span className="bp-brand-dot" aria-hidden="true" />
-          <span>Muuvies</span>
+          <span className="bp-topbar-logo" aria-hidden="true">
+            <BrandIcon />
+          </span>
+          <span>Booth</span>
         </a>
 
         <div className="auth-topbar-right">
@@ -601,7 +603,7 @@ export default function AuthPage({
               <button
                 type="submit"
                 disabled={loading || passkeyLoading}
-                className="bp-pill bp-pill-accent auth-btn-full auth-btn-primary"
+                className="bp-pill bp-pill-solid auth-btn-full auth-btn-primary"
               >
                 {submitLabel}
               </button>
