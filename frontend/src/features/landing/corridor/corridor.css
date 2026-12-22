@@ -1,4 +1,25 @@
-/* Darkroom 3D Corridor Landing — follows DESIGN.md (Geist, Geist Mono, Newsreader) */
+/* Darkroom 3D Corridor Landing — follows DESIGN.md (Geist, Newsreader) */
+/* Loaded only inside the lazy landing chunk so workspace views skip ~173 KB of landing fonts. */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src:
+    url('/static/fonts/geist-latin-wght-normal.woff2') format('woff2-variations'),
+    url('/static/fonts/geist-latin-wght-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Newsreader';
+  font-style: italic;
+  font-weight: 200 800;
+  font-display: swap;
+  src:
+    url('/static/fonts/newsreader-latin-opsz-italic.woff2') format('woff2-variations'),
+    url('/static/fonts/newsreader-latin-opsz-italic.woff2') format('woff2');
+}
+
 .cr-root {
   --cr-bg: #09090b;
   --cr-ink: #f2f0eb;

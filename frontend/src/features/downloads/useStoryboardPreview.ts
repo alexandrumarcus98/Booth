@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { prefersReducedMotion } from '@/motion/gsap';
+import { prefersReducedMotion } from '@/motion/reducedMotion';
 import { ApiError, apiFetch } from '@/lib/api';
 import type { QueueTorrentItem, StreamManifestResponse } from '@/types/api';
 import {
