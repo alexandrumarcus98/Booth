@@ -1,25 +1,39 @@
-/* Warm Ivory (White mode Figma 1:2019). */
+/* Booth light mode: lavender-tinted white surfaces with Indigo (actions), Crimson (live / AI Pick) and Teal (library). */
 @layer themes {
   :root {
-    --bp-canvas: #f6f7eb;
+    --bp-canvas: #fcf8ff;
     --bp-surface: #ffffff;
-    --bp-raised: #e8ead9;
-    --bp-ink: #393e41;
-    --bp-muted: #565d61;
-    --bp-accent: #c93b25;
-    --bp-accent-text: #b23a1c;
-    --bp-accent-tint: #fdece9;
-    --bp-on-red: #f6f7eb;
-    --bp-ok: #6b8e6b;
-    --bp-warn: var(--bp-accent);
-    --bp-border: #d4d6c3;
-    --bp-border-strong: color-mix(in srgb, var(--bp-ink) 26%, var(--bp-canvas));
-    --bp-field: color-mix(in srgb, var(--bp-ink) 45%, var(--bp-canvas));
-    --bp-line: #d4d6c3;
-    --bp-line-strong: color-mix(in srgb, var(--bp-ink) 68%, var(--bp-canvas));
-    --bp-track: #e8ead9;
-    --bp-row-hover: rgba(232, 234, 217, 0.55);
-    --bp-scrim: rgba(26, 29, 31, 0.68);
+    --bp-raised: #f0ecf9;
+    --bp-ink: #1b1b24;
+    --bp-muted: #464555;
+
+    /* Indigo: primary actions, focus, selection */
+    --bp-primary: #3525cd;
+    --bp-on-primary: #ffffff;
+    --bp-primary-container: #4f46e5;
+    --bp-primary-tint: #eceaff;
+    /* Crimson: live playback, AI Pick, vault open, destructive */
+    --bp-secondary: #ba0035;
+    --bp-on-secondary: #ffffff;
+    /* Teal: in library, ready to stream */
+    --bp-tertiary: #00524b;
+    --bp-on-tertiary: #ffffff;
+    --bp-tertiary-tint: #d8f3ef;
+
+    --bp-accent: #ba0035;
+    --bp-accent-text: #ba0035;
+    --bp-accent-tint: #ffe8ec;
+    --bp-on-red: #ffffff;
+    --bp-ok: #15803d;
+    --bp-warn: #b45309;
+    --bp-border: #c7c4d8;
+    --bp-border-strong: #777587;
+    --bp-field: #777587;
+    --bp-line: #e4e1ee;
+    --bp-line-strong: #777587;
+    --bp-track: #eae6f4;
+    --bp-row-hover: rgba(79, 70, 229, 0.06);
+    --bp-scrim: rgba(27, 27, 36, 0.66);
     /* Legacy aliases kept so views need no rename */
     --bp-red: var(--bp-accent);
     --bp-red-text: var(--bp-accent-text);

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStaggerIn } from '@/motion/useStaggerIn';
 import { apiFetch } from '@/lib/api';
 import { PlayIcon } from '@/components/ui';
+import LibraryTile from './LibraryTile';
 import type {
   GrabHistoryItem,
   LibraryItem,
@@ -25,6 +26,13 @@ function calcProgressPct(item: PlaybackProgressItem): number {
     return Math.max(0, Math.min(100, Math.round((item.position_seconds / item.duration_seconds) * 100)));
   }
   return 0;
+}
+
+function formatLeft(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds / 60));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
 }
 
 export default function IdleLibraryView({
@@ -99,41 +107,17 @@ export default function IdleLibraryView({
           <h2 className="bp-section-title">{title}</h2>
           {typeof total === 'number' && <span className="bp-kicker">{total} items</span>}
         </div>
-        <div className="ws-media-grid">
+        <div className="ws-media-grid ws-media-grid--poster">
           {items.map((item) => {
             const idStr = String(item.id);
-            const meta = [item.year, item.resolution, item.type].filter(Boolean).join(' · ');
             return (
               <article key={idStr} className="ws-tile-card">
-                <button
-                  type="button"
-                  className="ws-tile"
-                  onMouseEnter={() => onPrefetchManifest(idStr)}
-                  onFocus={() => onPrefetchManifest(idStr)}
-                  onClick={() => onOpenPlayer(idStr, item.title)}
-                >
-                  <div className="ws-tile-art">
-                    {item.poster_url ? (
-                      <img
-                        src={item.poster_url}
-                        alt={item.title}
-                        referrerPolicy="no-referrer"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <span className="ws-tile-fallback" aria-hidden="true">
-                        {item.title.trim().slice(0, 1) || '·'}
-                      </span>
-                    )}
-                    <span className="ws-tile-play" aria-hidden="true">
-                      <PlayIcon />
-                    </span>
-                  </div>
-                  <div className="ws-tile-body">
-                    <h3 className="ws-tile-title">{item.title}</h3>
-                    {meta && <p className="ws-tile-meta">{meta}</p>}
-                  </div>
-                </button>
+                <LibraryTile
+                  item={item}
+                  playId={idStr}
+                  onOpenPlayer={onOpenPlayer}
+                  onPrefetchManifest={onPrefetchManifest}
+                />
               </article>
             );
           })}
@@ -150,7 +134,7 @@ export default function IdleLibraryView({
             <h2 className="bp-section-title">Continue watching</h2>
             <span className="bp-kicker">{continueWatching.length} in progress</span>
           </div>
-          <div className="ws-media-grid">
+          <div className="ws-media-grid ws-media-grid--hero">
             {continueWatching.map((item) => {
               const pct = calcProgressPct(item);
               const posterUrl = posterById.get(String(item.item_id));
@@ -176,7 +160,7 @@ export default function IdleLibraryView({
                           {item.title.trim().slice(0, 1) || '·'}
                         </span>
                       )}
-                      <span className="ws-tile-play" aria-hidden="true">
+                      <span className="ws-tile-play ws-tile-play--hero" aria-hidden="true">
                         <PlayIcon />
                       </span>
                       <div
@@ -191,8 +175,15 @@ export default function IdleLibraryView({
                       </div>
                     </div>
                     <div className="ws-tile-body">
-                      <h3 className="ws-tile-title">{item.title}</h3>
-                      <p className="ws-tile-meta">{pct}% watched</p>
+                      <div className="ws-tile-line">
+                        <h3 className="ws-tile-title">{item.title}</h3>
+                        <span className="ws-tile-pct">{pct}%</span>
+                      </div>
+                      <p className="ws-tile-meta">
+                        {item.duration_seconds > 0
+                          ? `${formatLeft(item.duration_seconds - item.position_seconds)} left`
+                          : 'In progress'}
+                      </p>
                     </div>
                   </button>
                 </article>

@@ -1009,3 +1009,114 @@ async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(
         assert "SlowIndexer" in json.loads(row.timed_out_indexers)
         timings = json.loads(row.indexer_timings)
         assert "FastIndexer" in timings
+
+
+def _item_kwargs(title: str) -> dict:
+    return {
+        "guid": "g1",
+        "title": title,
+        "category": "TV Shows",
+        "indexer": "idx",
+        "size": 1,
+        "size_formatted": "1 B",
+        "seeders": 1,
+        "leechers": 0,
+    }
+
+
+def test_search_result_item_exposes_parsed_release_fields():
+    from backend.app.schemas import SearchResultItem
+
+    ep = SearchResultItem(**_item_kwargs("Severance.S02E03.1080p.WEB-DL"))
+    assert (ep.season, ep.episode, ep.resolution, ep.is_pack) == (2, 3, "1080p", False)
+    assert ep.show_key == "severance"
+
+    movie = SearchResultItem(**_item_kwargs("Dune.2021.BluRay"))
+    assert movie.season is None and movie.resolution is None
+    assert movie.subtitle_langs == []
+
+
+@pytest.mark.asyncio
+async def test_search_api_returns_season_and_resolution():
+    rows = [
+        {
+            "guid": "sev-1",
+            "title": "Severance.S02E03.1080p.WEB-DL",
+            "category": "TV Shows",
+            "indexer": "EZTV",
+            "size": 2_000_000_000,
+            "size_formatted": "1.86 GB",
+            "seeders": 30,
+            "leechers": 1,
+            "download_url": None,
+            "magnet_url": "magnet:?xt=urn:btih:ABCDEF0123456789",
+            "info_hash": None,
+            "is_adult": False,
+        }
+    ]
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        login = await client.post(
+            "/api/auth/login",
+            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+        )
+        assert login.status_code == 200
+        with patch(
+            "backend.app.services.prowlarr.prowlarr_client.search",
+            new=AsyncMock(return_value=rows),
+        ):
+            res = await client.post(
+                "/api/search",
+                json={"query": "SeveranceParsedFieldsTest", "category": "TV Shows", "ai_smart_search": False},
+            )
+    assert res.status_code == 200
+    item = res.json()["results"][0]
+    assert item["season"] == 2 and item["episode"] == 3
+    assert item["resolution"] == "1080p"
+
+
+@pytest.mark.asyncio
+async def test_search_api_returns_series_groups_for_tv():
+    def row(guid: str, title: str) -> dict:
+        return {
+            "guid": guid,
+            "title": title,
+            "category": "TV Shows",
+            "indexer": "EZTV",
+            "size": 2_000_000_000,
+            "size_formatted": "1.86 GB",
+            "seeders": 30,
+            "leechers": 1,
+            "download_url": None,
+            "magnet_url": f"magnet:?xt=urn:btih:{guid.upper()}ABCDEF0123456789",
+            "info_hash": None,
+            "is_adult": False,
+        }
+
+    rows = [
+        row("w1", "The.Witcher.S01.COMPLETE.1080p.WEB-DL"),
+        row("w2", "The.Witcher.S02E01.1080p.WEB-DL"),
+        row("m1", "The.Witcher.Movie.2021.1080p"),
+    ]
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        login = await client.post(
+            "/api/auth/login",
+            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+        )
+        assert login.status_code == 200
+        with patch(
+            "backend.app.services.prowlarr.prowlarr_client.search",
+            new=AsyncMock(return_value=rows),
+        ):
+            res = await client.post(
+                "/api/search",
+                json={"query": "WitcherSeriesGroupTest", "category": "TV Shows", "ai_smart_search": False},
+            )
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data["results"]) == 3  # flat list unchanged
+    groups = data["series_groups"]
+    assert len(groups) == 1 and groups[0]["show_key"] == "the witcher"
+    assert [s["season"] for s in groups[0]["seasons"]] == [1, 2]
+    assert [i["guid"] for i in groups[0]["seasons"][0]["packs"]] == ["w1"]

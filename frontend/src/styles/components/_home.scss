@@ -75,6 +75,25 @@
     }
   }
 
+  .ws-tile--missing {
+    cursor: default;
+
+    .ws-tile-art img,
+    .ws-tile-fallback {
+      opacity: 0.45;
+    }
+
+    &:hover .ws-tile-art img {
+      transform: none;
+    }
+  }
+
+  .ws-tile-missing {
+    margin: 2px 0 0;
+    color: var(--bp-muted);
+    font: 500 12px/16px var(--f-ui);
+  }
+
   .ws-tile-art {
     position: relative;
     width: 100%;
@@ -99,7 +118,7 @@
     width: 100%;
     height: 100%;
     color: var(--bp-muted);
-    font: 500 22px/1 var(--f-serif);
+    font: 500 22px/1 var(--f-display);
     font-style: italic;
     opacity: 0.7;
   }
@@ -178,7 +197,8 @@
   }
 
   @media (width < 560px) {
-    .ws-media-grid {
+    /* Home shelves scroll sideways on phones; the Library page keeps its vertical grid. */
+    .ws-idle .ws-media-grid {
       display: flex;
       overflow-x: auto;
       scroll-snap-type: x mandatory;
@@ -187,7 +207,7 @@
       padding-bottom: 4px;
     }
 
-    .ws-tile-card {
+    .ws-idle .ws-tile-card {
       flex: 0 0 78%;
       scroll-snap-align: start;
     }
@@ -244,7 +264,7 @@
   }
 
   .ws-grab-meta {
-    font: 400 12px/16px var(--f-mono);
+    font: 400 12px/16px var(--f-ui);
     color: var(--bp-muted);
     white-space: normal;
     min-width: 0;
@@ -257,6 +277,134 @@
 
     p {
       margin: 0;
+    }
+  }
+
+  /* Hero "Continue watching" cards: wide art, centered play, bar along the bottom edge. */
+  .ws-media-grid--hero {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+
+    .ws-tile-card {
+      border: 1px solid var(--bp-border);
+      border-radius: var(--bp-radius-lg);
+      background: var(--bp-raised);
+      overflow: hidden;
+    }
+
+    .ws-tile {
+      gap: 0;
+    }
+
+    .ws-tile-art {
+      border: 0;
+      border-radius: 0;
+    }
+
+    .ws-tile-body {
+      padding: 12px 16px 14px;
+    }
+  }
+
+  .ws-tile-play--hero {
+    right: auto;
+    bottom: auto;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    margin: -22px 0 0 -22px;
+    background: var(--bp-secondary);
+    border: 0;
+    color: var(--bp-on-secondary);
+    opacity: 1;
+    transform: none;
+
+    svg {
+      width: 16px;
+      height: 16px;
+    }
+  }
+
+  .ws-tile-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .ws-tile-pct {
+    flex: none;
+    padding: 1px 9px;
+    border-radius: var(--bp-radius-pill);
+    background: color-mix(in srgb, var(--bp-secondary) 12%, transparent);
+    color: var(--bp-secondary);
+    font: 600 12px/18px var(--f-ui);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ws-media-grid--hero .ws-tile-progress {
+    height: 5px;
+
+    > span {
+      background: var(--bp-secondary);
+    }
+  }
+
+  /* Library shelf: portrait posters in a card. */
+  .ws-media-grid--poster {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 16px;
+
+    .ws-tile-card {
+      border: 1px solid var(--bp-border);
+      border-radius: var(--bp-radius-lg);
+      background: var(--bp-raised);
+      overflow: hidden;
+    }
+
+    .ws-tile {
+      gap: 0;
+    }
+
+    .ws-tile-art {
+      aspect-ratio: 2 / 3;
+      border: 0;
+      border-radius: 0;
+    }
+
+    .ws-tile-body {
+      padding: 10px 12px 12px;
+    }
+
+    .ws-tile-title {
+      font-weight: 600;
+      font-size: 14px;
+    }
+  }
+
+  @container ws-main (width < 900px) {
+    .ws-media-grid--hero {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .ws-media-grid--poster {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @media (width < 560px) {
+    .ws-idle .ws-media-grid--hero,
+    .ws-idle .ws-media-grid--poster {
+      display: flex;
+    }
+
+    .ws-idle .ws-media-grid--hero .ws-tile-card {
+      flex: 0 0 82%;
+    }
+
+    .ws-idle .ws-media-grid--poster .ws-tile-card {
+      flex: 0 0 42%;
     }
   }
 }

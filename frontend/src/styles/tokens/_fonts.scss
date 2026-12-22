@@ -1,26 +1,40 @@
+/* Booth UI: Ubuntu (display), Red Hat Text (body), JetBrains Mono (technical metadata). Latin subsets, OFL / Ubuntu Font Licence. */
 @font-face {
-  font-family: 'Geist';
+  font-family: 'Ubuntu';
   font-style: normal;
-  font-weight: 100 900;
+  font-weight: 400;
   font-display: swap;
-  src: url('/static/fonts/geist-latin-wght-normal.woff2') format('woff2-variations'),
-    url('/static/fonts/geist-latin-wght-normal.woff2') format('woff2');
+  src: url('/static/fonts/ubuntu-latin-400-normal.woff2') format('woff2');
 }
 
 @font-face {
-  font-family: 'Geist Mono';
+  font-family: 'Ubuntu';
   font-style: normal;
-  font-weight: 100 900;
+  font-weight: 500;
   font-display: swap;
-  src: url('/static/fonts/geist-mono-latin-wght-normal.woff2') format('woff2-variations'),
-    url('/static/fonts/geist-mono-latin-wght-normal.woff2') format('woff2');
+  src: url('/static/fonts/ubuntu-latin-500-normal.woff2') format('woff2');
 }
 
 @font-face {
-  font-family: 'Newsreader';
-  font-style: italic;
-  font-weight: 200 800;
+  font-family: 'Ubuntu';
+  font-style: normal;
+  font-weight: 700;
   font-display: swap;
-  src: url('/static/fonts/newsreader-latin-opsz-italic.woff2') format('woff2-variations'),
-    url('/static/fonts/newsreader-latin-opsz-italic.woff2') format('woff2');
+  src: url('/static/fonts/ubuntu-latin-700-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Red Hat Text';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/static/fonts/red-hat-text-latin-wght-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/static/fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
 }

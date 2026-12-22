@@ -65,4 +65,6 @@ async def test_prune_disabled_when_zero(monkeypatch):
     audits, searches = await _remaining(tag)
     assert audits == ["age=4000"]
     assert searches == [f"{tag} age=4000"]
-    assert counts == {"audit_logs": 0, "search_logs": 0}
+    assert counts["audit_logs"] == 0
+    assert counts["search_logs"] == 0
+    assert "release_cache" in counts

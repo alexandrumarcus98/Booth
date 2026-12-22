@@ -1,18 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CATEGORIES,
   canExpandFormat,
   collectNewPendingResults,
+  formatCachedSeenAge,
   isAdultCategory,
   isNonAdultRow,
+  itemMergeKey,
   matchesClientCategory,
   matchesFormatFilter,
   mergeSearchResults,
   normalizeMediaLookupKey,
   normRes,
+  refreshCachedRowsInPlace,
   releaseFacts,
   resolveArrTarget,
   seedHealth,
   sortSearchResults,
+  sortWithDisplayLock,
   splitReleaseTitle,
 } from './release';
 
@@ -61,6 +66,8 @@ function makeSearchItem(overrides: { guid: string; title: string; category: stri
     already_grabbed: false,
     can_grab: true,
     in_library: false,
+    is_pack: false,
+    subtitle_langs: [] as string[],
     indexer: 'NZBgeek',
     leechers: 0,
     seeders: 1,
@@ -259,5 +266,120 @@ describe('matchesClientCategory, sortSearchResults, mergeSearchResults, and canE
     ]);
     expect(sortSearchResults(all, 'smart', ranking).map((r) => r.guid)).toEqual(['r3', 'r1', 'r2']);
     expect(sortSearchResults(all, 'seeders', ranking).map((r) => r.guid)).toEqual(['r2', 'r1', 'r3']);
+  });
+
+  it('formats cached seen ages and refreshes cached rows in place without shifting order', () => {
+    expect(formatCachedSeenAge(0)).toBe('last seen <1 min ago');
+    expect(formatCachedSeenAge(12)).toBe('last seen 12 min ago');
+    expect(formatCachedSeenAge(180)).toBe('last seen 3h ago');
+    expect(formatCachedSeenAge(2880)).toBe('last seen 2d ago');
+
+    const cached1 = makeSearchItem({
+      guid: 'c1',
+      title: 'Dune 2160p',
+      category: 'Movies/UHD',
+      info_hash: 'a'.repeat(40),
+      seeders: 40,
+      cached_age_minutes: 15,
+      cached_seen_at: '2026-12-14T10:00:00Z',
+    });
+    const cached2 = makeSearchItem({
+      guid: 'c2',
+      title: 'Dune 1080p',
+      category: 'Movies/HD',
+      info_hash: 'b'.repeat(40),
+      seeders: 25,
+      cached_age_minutes: 15,
+      cached_seen_at: '2026-12-14T10:00:00Z',
+    });
+    const live1LowerSeeds = makeSearchItem({
+      guid: 'c1-live',
+      title: 'Dune 2160p',
+      category: 'Movies/UHD',
+      info_hash: 'A'.repeat(40),
+      seeders: 18,
+      cached_age_minutes: null,
+    });
+    const brandNew = makeSearchItem({
+      guid: 'n1',
+      title: 'Dune 720p',
+      category: 'Movies/HD',
+      info_hash: 'c'.repeat(40),
+      seeders: 75,
+    });
+
+    // mergeSearchResults: live row always supersedes cached row even if seeders decreased,
+    // and a cached row never downgrades an already-live row.
+    const mergedLive = mergeSearchResults([cached1], [live1LowerSeeds]);
+    expect(mergedLive.added).toBe(0);
+    expect(mergedLive.merged[0].seeders).toBe(18);
+    expect(mergedLive.merged[0].cached_age_minutes).toBeNull();
+
+    const noDowngrade = mergeSearchResults([live1LowerSeeds], [cached1]);
+    expect(noDowngrade.merged[0].seeders).toBe(18);
+    expect(noDowngrade.merged[0].cached_age_minutes).toBeNull();
+
+    // refreshCachedRowsInPlace updates cached rows in place, preserves order, and leaves brand new rows for "+N more".
+    const { nextRendered, refreshed, remainingIncoming } = refreshCachedRowsInPlace(
+      [cached1, cached2],
+      [live1LowerSeeds, brandNew],
+    );
+    expect(refreshed).toBe(true);
+    expect(nextRendered.map((r) => r.title)).toEqual(['Dune 2160p', 'Dune 1080p']);
+    expect(nextRendered[0].seeders).toBe(18);
+    expect(nextRendered[0].cached_age_minutes).toBeNull();
+    expect(nextRendered[1].cached_age_minutes).toBe(15);
+    expect(remainingIncoming.map((r) => r.guid)).toEqual(['n1']);
+
+    // Displayed order remains pinned under sortBy='seeders' even after row 0's live seeders drop below row 1,
+    // until lockedOrder is cleared (e.g. explicit re-sort or accepting pending updates).
+    const initialOrder = sortWithDisplayLock([cached1, cached2], 'seeders').map(itemMergeKey);
+    expect(initialOrder).toEqual([itemMergeKey(cached1), itemMergeKey(cached2)]);
+    const pinnedAfterRefresh = sortWithDisplayLock(nextRendered, 'seeders', null, initialOrder);
+    expect(pinnedAfterRefresh.map((r) => r.title)).toEqual(['Dune 2160p', 'Dune 1080p']);
+    const unlockedResort = sortWithDisplayLock(nextRendered, 'seeders', null, null);
+    expect(unlockedResort.map((r) => r.title)).toEqual(['Dune 1080p', 'Dune 2160p']);
+  });
+});
+
+describe('categories, games and resolution sort', () => {
+  it('lists Series and Games tabs, with Adult still available for the vault gate', () => {
+    const labels = CATEGORIES.map((c) => c.label);
+    expect(labels).toEqual(['All', 'Movies', 'Series', 'Adult', 'Games']);
+  });
+
+  it('matches games rows by Newznab category 4xxx or name, and keeps them out of movies and series', () => {
+    const game = makeSearchItem({ guid: 'g', title: 'Starfall Protocol', category: 'PC/Games', category_id: 4050 });
+    const movie = makeSearchItem({ guid: 'm', title: 'Dune 2021', category: 'Movies', category_id: 2040 });
+    expect(matchesClientCategory(game as never, 'games', 'games')).toBe(true);
+    expect(matchesClientCategory(movie as never, 'games', 'all')).toBe(false);
+    expect(matchesClientCategory(game as never, 'movies', 'all')).toBe(false);
+    expect(matchesClientCategory(game as never, 'tv', 'all')).toBe(false);
+  });
+
+  it('sorts by highest resolution first, then score, with unknown last', () => {
+    const rows = [
+      makeSearchItem({ guid: 'a', title: 'A', category: 'Movies', resolution: '1080p', muuvies_score: 0.9 }),
+      makeSearchItem({ guid: 'b', title: 'B', category: 'Movies', resolution: null, muuvies_score: 1 }),
+      makeSearchItem({ guid: 'c', title: 'C', category: 'Movies', resolution: '2160p', muuvies_score: 0.1 }),
+    ];
+    const sorted = sortSearchResults(rows as never, 'resolution_desc');
+    expect(sorted.map((r) => r.guid)).toEqual(['c', 'a', 'b']);
+  });
+});
+
+describe('itemMergeKey without an info hash', () => {
+  it('matches the same release from two indexers by normalized title and size, like the server', () => {
+    const a = makeSearchItem({ category: 'Movies', guid: 'idx1-a', title: 'Some.Show.S01E02.1080p', size: 1_500_000_000, info_hash: '' });
+    const b = makeSearchItem({ category: 'Movies', guid: 'idx2-b', title: 'some show s01e02 1080p', size: 1_500_000_000, info_hash: '' });
+    expect(itemMergeKey(a as never)).toBe(itemMergeKey(b as never));
+  });
+
+  it('keeps different sizes apart and prefers the info hash when present', () => {
+    const a = makeSearchItem({ category: 'Movies', guid: 'a', title: 'Same.Title.1080p', size: 1_000, info_hash: '' });
+    const b = makeSearchItem({ category: 'Movies', guid: 'b', title: 'Same.Title.1080p', size: 2_000, info_hash: '' });
+    expect(itemMergeKey(a as never)).not.toBe(itemMergeKey(b as never));
+    const hash = 'a'.repeat(40);
+    expect(itemMergeKey(makeSearchItem({ category: 'Movies', guid: 'x', title: 't', size: 1, info_hash: hash }) as never)).toBe(`ih:${hash}`);
   });
 });

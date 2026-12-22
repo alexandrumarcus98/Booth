@@ -1514,7 +1514,7 @@ async def test_spa_client_routes_and_non_fallthrough():
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        for path in ("/search", "/downloads", "/maintenance", "/admin", "/settings"):
+        for path in ("/search", "/library", "/account", "/downloads", "/maintenance", "/admin", "/settings"):
             res = await client.get(path)
             assert res.status_code == 200, f"{path} returned {res.status_code}"
             assert 'id="root"' in res.text

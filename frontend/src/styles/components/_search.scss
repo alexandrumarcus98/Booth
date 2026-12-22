@@ -16,16 +16,17 @@
     align-items: center;
     gap: 6px;
     margin-bottom: 4px;
-    font: 400 12px/16px var(--f-mono);
+    font: 400 12px/16px var(--f-ui);
     color: var(--bp-muted);
   }
 
   .ws-page-heading {
     margin: 0;
-    font-size: 24px;
-    font-weight: 600;
-    line-height: 30px;
-    letter-spacing: -0.5px;
+    font-family: var(--f-display);
+    font-size: 28px;
+    font-weight: 700;
+    line-height: 34px;
+    letter-spacing: 0;
     color: var(--bp-ink);
   }
 
@@ -33,13 +34,19 @@
     .ws-page-heading {
       font-size: 20px;
       line-height: 26px;
-      letter-spacing: -0.3px;
+      letter-spacing: 0;
     }
   }
 
-  /* Search: elevated command bar + Smart Rank popover + category tabs. */
+  /* Search: centered pill bar + Smart Rank popover + category pills (Booth home). */
   .ws-search-panel {
     position: relative;
+    max-width: 860px;
+    margin: 4px auto 8px;
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -58,9 +65,10 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    border: 1px solid var(--bp-border);
-    border-radius: var(--bp-radius);
-    background: var(--bp-canvas);
+    border: 1px solid var(--bp-border-strong);
+    border-radius: var(--bp-radius-pill);
+    padding-inline: 8px;
+    background: var(--bp-surface);
 
     &:hover {
       border-color: var(--bp-field);
@@ -287,8 +295,8 @@
     border-radius: var(--bp-radius);
 
     &:hover:not(:disabled) {
-      background: color-mix(in srgb, var(--bp-accent) 88%, var(--bp-ink));
-      border-color: color-mix(in srgb, var(--bp-accent) 88%, var(--bp-ink));
+      background: color-mix(in srgb, var(--bp-primary) 88%, var(--bp-ink));
+      border-color: color-mix(in srgb, var(--bp-primary) 88%, var(--bp-ink));
     }
   }
 
@@ -412,9 +420,9 @@
     padding: 8px 10px;
     border-bottom: 1px solid var(--bp-border);
     color: var(--bp-muted);
-    font: 500 11px/16px var(--f-mono);
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    font: 500 12px/16px var(--f-ui);
+    letter-spacing: 0;
+    text-transform: none;
   }
 
   .ws-result {
@@ -741,7 +749,7 @@
     background: var(--bp-raised);
     border: 1px solid var(--bp-border);
     color: var(--bp-muted);
-    font: 400 11.5px/16px var(--f-mono);
+    font: 400 11.5px/16px var(--f-ui);
 
     &.is-accent {
       background: var(--bp-accent-tint);
@@ -759,7 +767,7 @@
     font-size: 18px;
     font-weight: 600;
     line-height: 24px;
-    letter-spacing: -0.3px;
+    letter-spacing: 0;
     color: var(--bp-ink);
     overflow-wrap: anywhere;
   }
@@ -794,14 +802,14 @@
   }
 
   .ws-detail-stat-label {
-    font: 500 11px/16px var(--f-mono);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    font: 500 12px/16px var(--f-ui);
+    text-transform: none;
+    letter-spacing: 0;
     color: var(--bp-muted);
   }
 
   .ws-detail-stat-val {
-    font: 500 14px/20px var(--f-mono);
+    font: 500 14px/20px var(--f-ui);
     color: var(--bp-ink);
     font-variant-numeric: tabular-nums;
   }
@@ -841,5 +849,139 @@
       margin-left: 0;
       justify-content: flex-end;
     }
+  }
+
+  /* Category control: separate pills instead of a joined segmented bar. */
+  .ws-search-cats.bp-segmented {
+    border: 0;
+    gap: 8px;
+    overflow: visible;
+    border-radius: 0;
+
+    .bp-seg-btn {
+      border: 1px solid var(--bp-border-strong);
+      border-radius: var(--bp-radius-pill);
+      padding: 7px 16px;
+      font-weight: 600;
+      color: var(--bp-ink);
+
+      + .bp-seg-btn {
+        border-left: 1px solid var(--bp-border-strong);
+      }
+
+      &[aria-selected='true'],
+      &.is-active {
+        background: var(--bp-primary);
+        border-color: var(--bp-primary);
+        color: var(--bp-on-primary);
+      }
+    }
+  }
+
+  .ws-subfind {
+    margin-top: 10px;
+  }
+
+  .ws-subfind-panel {
+    margin-top: 10px;
+    padding: 12px;
+    border: 1px solid var(--bp-border);
+    border-radius: var(--bp-radius-sm);
+    background: var(--bp-raised);
+  }
+
+  .ws-lib-subbtn {
+    margin: 0 10px 10px;
+    align-self: flex-start;
+  }
+
+  .ws-libsub {
+    margin: 0;
+    max-height: min(80vh, 640px);
+    overflow-y: auto;
+  }
+
+  .ws-libsub-title {
+    margin: 0 0 4px;
+    font-size: 1.125rem;
+  }
+
+  .ws-libsub-file {
+    margin: 0 0 10px;
+    overflow-wrap: anywhere;
+    font-size: 0.8125rem;
+  }
+
+  .ws-libsub-h {
+    margin: 14px 0 6px;
+    font-size: 0.8125rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--bp-muted);
+  }
+
+  .ws-libsub-meta {
+    display: block;
+    font-size: 0.75rem;
+  }
+
+  .ws-subfind-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 8px;
+
+    label {
+      display: grid;
+      gap: 4px;
+      font-size: 0.8125rem;
+    }
+
+    select,
+    input {
+      min-height: 36px;
+      padding: 0 10px;
+      border: 1px solid var(--bp-border);
+      border-radius: var(--bp-radius-sm);
+      background: var(--bp-surface);
+      color: var(--bp-ink);
+    }
+
+    input {
+      width: 72px;
+    }
+  }
+
+  .ws-subfind-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+
+    li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+  }
+
+  .ws-subfind-actions {
+    display: flex;
+    flex: none;
+    gap: 8px;
+  }
+
+  .ws-subfind-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ws-subfind-note {
+    margin: 8px 0 0;
+    font-size: 0.75rem;
   }
 }

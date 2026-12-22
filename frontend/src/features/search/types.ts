@@ -17,9 +17,9 @@ export interface SearchViewProps {
   onPrefetchManifest: (itemId: string) => void;
 }
 
-export type CategoryKey = 'all' | 'movies' | 'tv' | 'adult';
+export type CategoryKey = 'all' | 'movies' | 'tv' | 'adult' | 'games';
 export type FormatKey = 'all' | '2160p' | '1080p' | '720p' | '480p' | 'mp4' | 'hevc' | 'vr';
-export type SortKey = 'smart' | 'seeders' | 'size_desc' | 'size_asc' | 'newest';
+export type SortKey = 'smart' | 'seeders' | 'size_desc' | 'size_asc' | 'newest' | 'resolution_desc';
 
 export interface LightboxImageItem {
   key: string;

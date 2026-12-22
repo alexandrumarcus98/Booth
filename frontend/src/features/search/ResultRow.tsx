@@ -2,8 +2,10 @@ import { InfoTooltip, RowActionMenu } from '@/components/ui';
 import type { MediaPreviewInfo, PreviewImageItem, SearchResultItem } from '@/types/api';
 import {
   adultToLightboxImages,
+  formatCachedSeenAge,
   formatMediaSub,
   isEditableElement,
+  isGamesRow,
   isNonAdultRow,
   mediaToLightboxImages,
   normalizeMediaLookupKey,
@@ -85,7 +87,9 @@ export function ResultRow({
   const canMediaFrames = !canPreview && isNonAdultRow(item, category);
   const isAdultRow = arrTarget === 'whisparr' || !isNonAdultRow(item, category);
   const isMagnetOnly = !item.download_url && Boolean(item.magnet_url || item.info_hash);
-  const useQuickGrabDefault = isAdultRow || isMagnetOnly;
+  const isGamesResult = isGamesRow(item) || category === 'games';
+  // Games never go through Radarr/Sonarr: they are sent straight to qBittorrent.
+  const useQuickGrabDefault = isAdultRow || isMagnetOnly || isGamesResult;
   const canHover = canPreview || canMediaFrames;
   const rowMediaKey = canMediaFrames ? normalizeMediaLookupKey(item.title, item.category || category) : '';
   const rowMedia: MediaPreviewInfo | null | undefined = rowMediaKey ? mediaPreviewsByKey[rowMediaKey] : undefined;
@@ -146,12 +150,24 @@ export function ResultRow({
       <span
         className="ws-num ws-seeds"
         data-label="Seeds"
-        title={typeof item.leechers === 'number' ? `${item.seeders ?? 0} seeding, ${item.leechers} leeching` : undefined}
+        title={
+          typeof item.cached_age_minutes === 'number'
+            ? `${item.seeders ?? 0} seeders (${formatCachedSeenAge(item.cached_age_minutes)})`
+            : typeof item.leechers === 'number'
+              ? `${item.seeders ?? 0} seeding, ${item.leechers} leeching`
+              : undefined
+        }
       >
-        {typeof item.seeders === 'number' ? item.seeders : '—'}
-        <span className={`ws-health${health.weak ? ' is-weak' : ''}`} aria-hidden="true">
-          <span style={{ width: `${health.pct}%` }} />
-        </span>
+        {typeof item.cached_age_minutes === 'number' ? (
+          <span className="bp-muted">{formatCachedSeenAge(item.cached_age_minutes)}</span>
+        ) : (
+          <>
+            {typeof item.seeders === 'number' ? item.seeders : '—'}
+            <span className={`ws-health${health.weak ? ' is-weak' : ''}`} aria-hidden="true">
+              <span style={{ width: `${health.pct}%` }} />
+            </span>
+          </>
+        )}
       </span>
       <span className="ws-num ws-hide-sm">{typeof item.muuvies_score === 'number' ? item.muuvies_score : '—'}</span>
 
