@@ -18,6 +18,7 @@ from backend.app.services.queue_actions import (
     get_visible_torrents,
     perform_queue_action,
 )
+from backend.app.services.queue_safety import queue_warnings
 from backend.app.services.upstream_types import QBitTorrentInfo
 
 __all__ = ["_TORRENT_HASH_RE", "qb_client", "router"]
@@ -35,6 +36,7 @@ async def get_download_queue(
     session: dict = Depends(get_current_session),
 ):
     visible_torrents = await _get_visible_torrents(session)
+    warnings = await queue_warnings(visible_torrents)
 
     items = []
     for t in visible_torrents:
@@ -64,6 +66,7 @@ async def get_download_queue(
                 seeds=t.get("num_seeds", 0),
                 peers=t.get("num_leechs", 0),
                 streaming=bool(t.get("seq_dl")) and bool(t.get("f_l_piece_prio")),
+                file_warning=warnings.get(t.get("hash", "")),
             )
         )
 

@@ -1,0 +1,95 @@
+@layer components {
+  .bp-series-list {
+    display: grid;
+    gap: 12px;
+  }
+
+  .bp-series {
+    background: var(--bp-surface);
+    border: 1px solid var(--bp-border);
+    border-radius: var(--bp-radius-lg);
+    overflow: hidden;
+  }
+
+  .bp-series-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 14px 16px;
+    background: transparent;
+    border: 0;
+    color: var(--bp-ink);
+    cursor: pointer;
+    text-align: left;
+    transition: background 150ms ease-out;
+
+    &:hover {
+      background: var(--bp-row-hover);
+    }
+  }
+
+  .bp-series-title {
+    font-family: var(--f-display);
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  .bp-series-title {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .bp-series-meta {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--bp-muted);
+  }
+
+  .bp-series-chevron {
+    font-size: 18px;
+    line-height: 1;
+    width: 18px;
+    text-align: center;
+  }
+
+  .bp-series-body {
+    border-top: 1px solid var(--bp-line);
+    padding: 4px 12px 12px;
+  }
+
+  .bp-series-season-title {
+    margin: 14px 4px 6px;
+    font-family: var(--f-display);
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--bp-muted);
+  }
+
+  /* Resolution / quality badge: tinted pill, mono digits. */
+  .bp-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: var(--bp-radius-pill);
+    background: var(--bp-primary-tint);
+    color: var(--bp-primary);
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+
+  .bp-badge-lib {
+    background: var(--bp-tertiary-tint);
+    color: var(--bp-tertiary);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bp-series-head {
+      transition: none;
+    }
+  }
+}

@@ -55,6 +55,7 @@ CATEGORY_MAP = {
     "Movies": [2000],
     "TV Shows": [5000],
     "Adult": [6000],
+    "Games": [4000],
 }
 
 _RES_4K_RE = re.compile(r"\b4k\b", re.IGNORECASE)
@@ -407,6 +408,8 @@ class ProwlarrClient:
             categories = [2000]
         elif cat_norm in ("tv", "tv shows", "shows", "series"):
             categories = [5000]
+        elif cat_norm in ("games", "game", "pc games"):
+            categories = [4000]
         elif cat_norm in ("adult", "xxx"):
             if not vault_unlocked:
                 return []
@@ -584,6 +587,8 @@ class ProwlarrClient:
             categories = [2000]
         elif cat_norm in ("tv", "tv shows", "shows", "series"):
             categories = [5000]
+        elif cat_norm in ("games", "game", "pc games"):
+            categories = [4000]
         elif cat_norm in ("adult", "xxx"):
             if not vault_unlocked:
                 yield {

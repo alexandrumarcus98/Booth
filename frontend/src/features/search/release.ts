@@ -4,8 +4,9 @@ import type { CategoryKey, FormatKey, LightboxImageItem, SortKey } from './types
 export const CATEGORIES: Array<{ key: CategoryKey; label: string }> = [
   { key: 'all', label: 'All' },
   { key: 'movies', label: 'Movies' },
-  { key: 'tv', label: 'TV' },
+  { key: 'tv', label: 'Series' },
   { key: 'adult', label: 'Adult' },
+  { key: 'games', label: 'Games' },
 ];
 
 export const FORMAT_OPTIONS: Array<{ key: FormatKey; label: string; adultOnly?: boolean }> = [
@@ -25,6 +26,7 @@ export const SORT_OPTIONS: Array<{ key: SortKey; label: string }> = [
   { key: 'size_desc', label: 'Largest' },
   { key: 'size_asc', label: 'Smallest' },
   { key: 'newest', label: 'Newest' },
+  { key: 'resolution_desc', label: 'Highest resolution' },
 ];
 
 export const PAGE_SIZE = 20;
@@ -60,6 +62,17 @@ export function isAdultResultRow(item: SearchResultItem): boolean {
   return typeof item.category_id === 'number' && item.category_id >= 6000 && item.category_id < 7000;
 }
 
+export function isGamesRow(item: SearchResultItem): boolean {
+  if (typeof item.category_id === 'number' && item.category_id >= 4000 && item.category_id < 5000) return true;
+  return /game/i.test(item.category || '');
+}
+
+const RESOLUTION_RANK: Record<string, number> = { '480p': 1, '720p': 2, '1080p': 3, '2160p': 4 };
+
+function resolutionRank(item: SearchResultItem): number {
+  return RESOLUTION_RANK[item.resolution ?? ''] ?? 0;
+}
+
 export function matchesClientCategory(
   item: SearchResultItem,
   category: CategoryKey,
@@ -69,6 +82,8 @@ export function matchesClientCategory(
   const adult = isAdultResultRow(item);
   if (category === 'adult') return adult;
   if (adult) return false;
+  if (category === 'games') return isGamesRow(item) || fetchedCategory === 'games';
+  if (isGamesRow(item)) return false;
   if (fetchedCategory === category) return true;
 
   const catId = typeof item.category_id === 'number' ? item.category_id : null;
@@ -100,6 +115,12 @@ export function sortSearchResults(
     out.sort((a, b) => (a.size ?? 0) - (b.size ?? 0));
   } else if (sortBy === 'newest') {
     out.sort((a, b) => (b.publish_date || '').localeCompare(a.publish_date || ''));
+  } else if (sortBy === 'resolution_desc') {
+    out.sort(
+      (a, b) =>
+        resolutionRank(b) - resolutionRank(a) ||
+        (b.muuvies_score ?? b.quality_score ?? 0) - (a.muuvies_score ?? a.quality_score ?? 0),
+    );
   } else {
     out.sort((a, b) => {
       if (rankingOrder && rankingOrder.size > 0) {
@@ -122,9 +143,46 @@ export function sortSearchResults(
   return out;
 }
 
-function itemMergeKey(item: SearchResultItem): string {
+export function itemMergeKey(item: SearchResultItem): string {
   const ih = (item.info_hash || '').trim().toLowerCase();
-  return ih.length >= 32 ? `ih:${ih}` : `g:${item.guid}`;
+  if (ih.length >= 32) return `ih:${ih}`;
+  // Same release from another indexer: the server matches by normalized title and size when no hash exists.
+  const title = (item.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  if (title && typeof item.size === 'number' && item.size > 0) return `ts:${title}:${item.size}`;
+  return `g:${item.guid}`;
+}
+
+export function sortWithDisplayLock(
+  items: SearchResultItem[],
+  sortBy: SortKey,
+  rankingOrder?: Map<string, number> | null,
+  lockedOrder?: string[] | null,
+): SearchResultItem[] {
+  if (!lockedOrder || lockedOrder.length === 0) {
+    return sortSearchResults(items, sortBy, rankingOrder);
+  }
+  const pos = new Map<string, number>();
+  lockedOrder.forEach((key, idx) => pos.set(key, idx));
+  const fallback = sortSearchResults(items, sortBy, rankingOrder);
+  const fallbackPos = new Map<string, number>();
+  fallback.forEach((item, idx) => fallbackPos.set(itemMergeKey(item), idx));
+  return [...items].sort((a, b) => {
+    const keyA = itemMergeKey(a);
+    const keyB = itemMergeKey(b);
+    const posA = pos.get(keyA);
+    const posB = pos.get(keyB);
+    if (posA !== undefined && posB !== undefined) return posA - posB;
+    if (posA !== undefined) return -1;
+    if (posB !== undefined) return 1;
+    return (fallbackPos.get(keyA) ?? 0) - (fallbackPos.get(keyB) ?? 0);
+  });
+}
+
+export function formatCachedSeenAge(minutes: number): string {
+  if (!Number.isFinite(minutes) || minutes < 1) return 'last seen <1 min ago';
+  if (minutes < 60) return `last seen ${Math.round(minutes)} min ago`;
+  if (minutes < 1440) return `last seen ${Math.round(minutes / 60)}h ago`;
+  return `last seen ${Math.round(minutes / 1440)}d ago`;
 }
 
 export function mergeSearchResults(
@@ -142,11 +200,63 @@ export function mergeSearchResults(
     if (!prev) {
       byKey.set(key, item);
       added += 1;
-    } else if ((item.seeders ?? 0) > (prev.seeders ?? 0)) {
-      byKey.set(key, { ...prev, ...item, ai_pick: prev.ai_pick || item.ai_pick });
+    } else {
+      const prevWasCached = typeof prev.cached_age_minutes === 'number';
+      const incomingIsLive = item.cached_age_minutes === null || item.cached_age_minutes === undefined;
+      const shouldReplace =
+        (prevWasCached && incomingIsLive) ||
+        (!prevWasCached === incomingIsLive && (item.seeders ?? 0) > (prev.seeders ?? 0));
+      if (shouldReplace) {
+        byKey.set(key, {
+          ...prev,
+          ...item,
+          cached_seen_at: incomingIsLive ? null : (item.cached_seen_at ?? prev.cached_seen_at),
+          cached_age_minutes: incomingIsLive ? null : (item.cached_age_minutes ?? prev.cached_age_minutes),
+          ai_pick: prev.ai_pick || item.ai_pick,
+        });
+      }
     }
   }
   return { merged: Array.from(byKey.values()).slice(0, MAX_CLIENT_RESULTS), added };
+}
+
+export function refreshCachedRowsInPlace(
+  rendered: SearchResultItem[],
+  incoming: SearchResultItem[],
+): { nextRendered: SearchResultItem[]; refreshed: boolean; remainingIncoming: SearchResultItem[] } {
+  const incomingLiveByKey = new Map<string, SearchResultItem>();
+  for (const item of incoming) {
+    if (item.cached_age_minutes === null || item.cached_age_minutes === undefined) {
+      incomingLiveByKey.set(itemMergeKey(item), item);
+    }
+  }
+  if (incomingLiveByKey.size === 0) {
+    return { nextRendered: rendered, refreshed: false, remainingIncoming: incoming };
+  }
+
+  let refreshed = false;
+  const consumedKeys = new Set<string>();
+  const nextRendered = rendered.map((row) => {
+    if (typeof row.cached_age_minutes !== 'number') return row;
+    const key = itemMergeKey(row);
+    const live = incomingLiveByKey.get(key);
+    if (!live) return row;
+    refreshed = true;
+    consumedKeys.add(key);
+    return {
+      ...row,
+      ...live,
+      cached_seen_at: null,
+      cached_age_minutes: null,
+      ai_pick: row.ai_pick || live.ai_pick,
+    };
+  });
+
+  if (!refreshed) {
+    return { nextRendered: rendered, refreshed: false, remainingIncoming: incoming };
+  }
+  const remainingIncoming = incoming.filter((item) => !consumedKeys.has(itemMergeKey(item)));
+  return { nextRendered, refreshed: true, remainingIncoming };
 }
 
 export function collectNewPendingResults(

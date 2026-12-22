@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
 import logging
 import re
 import time
@@ -18,6 +19,7 @@ from backend.app.services.arr_client import (
     whisparr_client,
 )
 from backend.app.services.search_scoring import _normalize_title
+from backend.app.services.tmdb import lookup_show_poster
 
 logger = logging.getLogger("muuvies.library_mirror")
 
@@ -118,6 +120,8 @@ async def ensure_library_mirror_schema(force: bool = False) -> None:
             await conn.execute(text("ALTER TABLE library_items ADD COLUMN file_path TEXT DEFAULT ''"))
         if "size_bytes" not in cols:
             await conn.execute(text("ALTER TABLE library_items ADD COLUMN size_bytes BIGINT DEFAULT 0"))
+        if "poster_url" not in cols:
+            await conn.execute(text("ALTER TABLE library_items ADD COLUMN poster_url TEXT DEFAULT ''"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_library_items_service ON library_items (service)"))
         await conn.execute(
             text(
@@ -136,6 +140,26 @@ async def ensure_library_mirror_schema(force: bool = False) -> None:
                 """
             )
         )
+        trigram_exists = (
+            await conn.execute(text("SELECT 1 FROM sqlite_master WHERE type='table' AND name='library_items_trigram'"))
+        ).first() is not None
+        await conn.execute(
+            text(
+                """
+                CREATE VIRTUAL TABLE IF NOT EXISTS library_items_trigram USING fts5(
+                    title,
+                    clean_title,
+                    content='library_items',
+                    content_rowid='id',
+                    tokenize='trigram'
+                )
+                """
+            )
+        )
+        if not trigram_exists:
+            has_rows = (await conn.execute(text("SELECT 1 FROM library_items LIMIT 1"))).first() is not None
+            if has_rows:
+                await conn.execute(text("INSERT INTO library_items_trigram(library_items_trigram) VALUES('rebuild')"))
     _SCHEMA_READY = True
 
 
@@ -172,6 +196,7 @@ async def replace_service_library_items(service: str, items: list[dict[str, Any]
                 "monitored": 1 if it.get("monitored", True) else 0,
                 "file_path": str(it.get("file_path") or ""),
                 "size_bytes": int(size_val or 0),
+                "poster_url": str(it.get("poster_url") or ""),
                 "updated_at": now,
             }
         )
@@ -184,15 +209,16 @@ async def replace_service_library_items(service: str, items: list[dict[str, Any]
                     """
                     INSERT OR REPLACE INTO library_items
                         (service, external_id, title, clean_title, year, has_file,
-                         monitored, file_path, size_bytes, updated_at)
+                         monitored, file_path, size_bytes, poster_url, updated_at)
                     VALUES
                         (:service, :external_id, :title, :clean_title, :year, :has_file,
-                         :monitored, :file_path, :size_bytes, :updated_at)
+                         :monitored, :file_path, :size_bytes, :poster_url, :updated_at)
                     """
                 ),
                 rows,
             )
         await conn.execute(text("INSERT INTO library_items_fts(library_items_fts) VALUES('rebuild')"))
+        await conn.execute(text("INSERT INTO library_items_trigram(library_items_trigram) VALUES('rebuild')"))
     return len(rows)
 
 
@@ -214,6 +240,37 @@ async def update_library_item_file_path(service: str, external_id: int, file_pat
         )
 
 
+_MAX_SHOW_POSTER_LOOKUPS = 20
+
+
+async def _fill_show_posters(items: list[dict[str, Any]]) -> None:
+    """Give Sonarr shows a same-origin TMDB poster URL.
+
+    Sonarr images point at TVDB, so resolve posters through TMDB by title. Posters found on
+    earlier syncs are reused from the mirror; at most a few new lookups run per sync.
+    """
+    missing = [it for it in items if not it.get("poster_url") and it.get("id") is not None]
+    if not missing:
+        return
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text("SELECT external_id, poster_url FROM library_items WHERE service = 'sonarr' AND poster_url != ''")
+        )
+        known = {int(r[0]): str(r[1]) for r in rows}
+    lookups = 0
+    for it in missing:
+        cached = known.get(int(it["id"]))
+        if cached:
+            it["poster_url"] = cached
+            continue
+        if lookups >= _MAX_SHOW_POSTER_LOOKUPS:
+            break
+        lookups += 1
+        filename = await lookup_show_poster(str(it.get("title") or ""), int(it.get("year") or 0) or None)
+        if filename:
+            it["poster_url"] = f"/api/media/preview/img/{filename}?size=w342"
+
+
 async def sync_library_mirror() -> dict[str, int]:
     """Fetch Radarr, Sonarr, and Whisparr libraries concurrently and mirror them into SQLite."""
     await ensure_library_mirror_schema()
@@ -229,6 +286,8 @@ async def sync_library_mirror() -> dict[str, int]:
             if isinstance(res, tuple):
                 ok, items = res
                 if ok:
+                    if svc_name == "sonarr":
+                        await _fill_show_posters(items)
                     counts[svc_name] = await replace_service_library_items(svc_name, items)
         return counts
 
@@ -314,7 +373,7 @@ async def get_library_overview_from_mirror(
     allowed_services = ["radarr", "sonarr", "whisparr"] if vault_unlocked else ["radarr", "sonarr"]
     mirror_sql = text(
         """
-        SELECT service, external_id, title, clean_title, year, has_file, monitored
+        SELECT service, external_id, title, clean_title, year, has_file, monitored, poster_url
         FROM library_items
         WHERE service IN :services
         ORDER BY title ASC
@@ -337,7 +396,7 @@ async def get_library_overview_from_mirror(
     shows: list[dict[str, Any]] = []
     adult: list[dict[str, Any]] = []
 
-    for svc, ext_id, title, clean_title, year, has_file, monitored in rows:
+    for svc, ext_id, title, clean_title, year, has_file, monitored, poster_url in rows:
         item = {
             "id": ext_id,
             "title": title,
@@ -345,6 +404,7 @@ async def get_library_overview_from_mirror(
             "year": year,
             "has_file": bool(has_file),
             "monitored": bool(monitored),
+            "poster_url": poster_url or None,
         }
         if svc == "radarr":
             movies.append(item)
@@ -381,6 +441,58 @@ def _extract_year_and_res(title: str, explicit_year: Any = None) -> tuple[int | 
         raw_res = rm.group(1).upper()
         res = "2160p" if raw_res in {"2160P", "4K", "UHD"} else raw_res.lower()
     return year, res
+
+
+def _extract_trigrams(norm_query: str, max_trigrams: int = 10) -> list[str]:
+    """Return unique 3-char trigrams from normalized query tokens (>=3 chars)."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for tok in re.findall(r"[a-z0-9]+", norm_query):
+        if len(tok) < 3:
+            continue
+        for i in range(len(tok) - 2):
+            tri = tok[i : i + 3]
+            if tri not in seen:
+                seen.add(tri)
+                out.append(tri)
+                if len(out) >= max_trigrams:
+                    return out
+    return out
+
+
+def _rank_trigram_candidates(
+    norm_query: str,
+    rows: Sequence[Any],
+    min_score: float = 0.56,
+) -> list[tuple[Any, Any]]:
+    """Score and filter trigram FTS5 candidate rows to drop weak incidental matches."""
+    q_compact = norm_query.replace(" ", "")
+    q_tokens = [tok for tok in re.findall(r"[a-z0-9]+", norm_query) if tok]
+    scored: list[tuple[float, Any, Any]] = []
+    for row in rows:
+        title = str(row[0] or "")
+        year = row[1]
+        norm_title = _normalize_title(title)
+        if not norm_title:
+            continue
+        t_compact = norm_title.replace(" ", "")
+        # Compare query against full title and against best token window for multi-word titles
+        ratio = max(
+            difflib.SequenceMatcher(None, q_compact, t_compact).ratio(),
+            difflib.SequenceMatcher(None, norm_query, norm_title).ratio(),
+        )
+        t_tokens = [tok for tok in re.findall(r"[a-z0-9]+", norm_title) if tok]
+        if q_tokens and t_tokens:
+            if len(q_tokens) == 1:
+                best_tok = max(difflib.SequenceMatcher(None, q_tokens[0], t).ratio() for t in t_tokens)
+                ratio = max(ratio, best_tok)
+            else:
+                tok_scores = [max(difflib.SequenceMatcher(None, qt, tt).ratio() for tt in t_tokens) for qt in q_tokens]
+                ratio = max(ratio, sum(tok_scores) / len(tok_scores))
+        if ratio >= min_score:
+            scored.append((ratio, title, year))
+    scored.sort(key=lambda item: (-item[0], item[1].lower()))
+    return [(title, year) for _, title, year in scored]
 
 
 async def suggest_local_prefix(
@@ -464,6 +576,38 @@ async def suggest_local_prefix(
 
             for row in lib_rows:
                 _push(row[0], "library", explicit_year=row[1])
+
+            # Typo-tolerant FTS5 trigram fallback when prefix search yields < 3 library hits.
+            if len(suggestions) < 3 and len(norm_q) >= 3:
+                trigrams = _extract_trigrams(norm_q)
+                if trigrams:
+                    tri_expr = " OR ".join(f'"{tri}"' for tri in trigrams)
+                    try:
+                        tri_res = await conn.execute(
+                            text(
+                                """
+                                SELECT l.title, l.year
+                                FROM library_items_trigram f
+                                JOIN library_items l ON l.id = f.rowid
+                                WHERE library_items_trigram MATCH :tri_expr
+                                  AND lower(l.service) IN :services
+                                ORDER BY bm25(library_items_trigram)
+                                LIMIT :limit
+                                """
+                            ).bindparams(bindparam("services", expanding=True)),
+                            {
+                                "tri_expr": tri_expr,
+                                "services": list(allowed_services),
+                                "limit": int(max(limit * 2, 16)),
+                            },
+                        )
+                        tri_rows = tri_res.fetchall()
+                        for title, year in _rank_trigram_candidates(norm_q, tri_rows):
+                            _push(title, "library", explicit_year=year)
+                            if len(suggestions) >= limit:
+                                break
+                    except Exception as exc:
+                        logger.debug("Trigram suggestion fallback skipped: %s", exc)
 
             if len(suggestions) < limit:
                 hist_sql = text(

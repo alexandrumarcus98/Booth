@@ -57,9 +57,9 @@
     padding: 10px 6px;
     border-bottom: 1px solid var(--bp-line);
     color: var(--bp-muted);
-    font: 500 11px/16px var(--f-mono);
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    font: 500 12px/16px var(--f-ui);
+    letter-spacing: 0;
+    text-transform: none;
   }
 
   .ws-admin-row {
@@ -91,7 +91,7 @@
     border: 1px solid var(--bp-line);
     display: grid;
     place-items: center;
-    font: 600 12px/1 var(--f-mono);
+    font: 600 12px/1 var(--f-ui);
     color: var(--bp-ink);
   }
 
@@ -112,7 +112,7 @@
 
   .ws-admin-user-email {
     margin: 1px 0 0;
-    font: 400 12px/16px var(--f-mono);
+    font: 400 12px/16px var(--f-ui);
     color: var(--bp-muted);
     overflow-wrap: anywhere;
   }

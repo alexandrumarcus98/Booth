@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # Auth & Vault
@@ -115,7 +115,7 @@ class SearchRequest(BaseModel):
     limit: int = 100
     page: int = 1
     page_size: int = 20
-    sort_by: str = "smart"  # smart, seeders, size_desc, size_asc, newest
+    sort_by: str = "smart"  # smart, seeders, size_desc, size_asc, newest, resolution_desc
 
 
 class QualityBadge(BaseModel):
@@ -151,6 +151,98 @@ class SearchResultItem(BaseModel):
     ai_analysis: str | None = None
     preview_token: str | None = None
     res: str | None = None
+    cached_seen_at: str | None = None
+    cached_age_minutes: int | None = None
+    # Parsed from the release name (services/release_parse.py); all optional and additive.
+    resolution: str | None = None
+    season: int | None = None
+    episode: int | None = None
+    episode_end: int | None = None
+    is_pack: bool = False
+    subtitle_langs: list[str] = Field(default_factory=list)
+    show_key: str | None = None
+
+    @model_validator(mode="after")
+    def _fill_parsed_release_fields(self) -> SearchResultItem:
+        from backend.app.services.release_parse import parse_release
+
+        parsed = parse_release(self.title)
+        if self.resolution is None:
+            self.resolution = parsed.resolution
+        if self.season is None:
+            self.season = parsed.season
+            self.episode = parsed.episode
+            self.episode_end = parsed.episode_end
+            self.is_pack = parsed.is_pack
+            self.show_key = parsed.show_key or None
+        if not self.subtitle_langs:
+            self.subtitle_langs = list(parsed.subtitle_langs)
+        return self
+
+
+class SeriesSeasonGroup(BaseModel):
+    season: int
+    packs: list[SearchResultItem] = Field(default_factory=list)
+    episodes: list[SearchResultItem] = Field(default_factory=list)
+
+
+class SeriesGroup(BaseModel):
+    show_key: str
+    title: str
+    best_resolution: str | None = None
+    seasons: list[SeriesSeasonGroup] = Field(default_factory=list)
+    total_releases: int = 0
+
+
+class SubtitleHitOut(BaseModel):
+    file_id: int
+    language: str
+    release: str
+    downloads: int = 0
+    hearing_impaired: bool = False
+    ai_translated: bool = False
+    fps: float | None = None
+    url: str
+
+
+class SubtitleSearchResponse(BaseModel):
+    enabled: bool
+    hits: list[SubtitleHitOut] = Field(default_factory=list)
+
+
+class LibrarySubtitleOut(BaseModel):
+    file_id: int
+    language: str
+    release: str
+    fps: float | None = None
+    match: int = 0
+    saved: bool = False
+    # Present only for online hits that are not saved yet (needed to save them).
+    token: str | None = None
+    srt_url: str | None = None
+    vtt_url: str | None = None
+
+
+class LibrarySubtitlesResponse(BaseModel):
+    enabled: bool
+    file_name: str = ""
+    saved: list[LibrarySubtitleOut] = Field(default_factory=list)
+    hits: list[LibrarySubtitleOut] = Field(default_factory=list)
+    online_error: bool = False
+    daily_left: int | None = None
+    # Season/episode the search used (from the request, else read from the file name), and how many results were
+    # hidden because their release name does not contain the title.
+    season: int | None = None
+    episode: int | None = None
+    hidden: int = 0
+
+
+class LibrarySubtitleSaveIn(BaseModel):
+    file_id: int = Field(ge=1)
+    token: str = Field(max_length=120)
+    language: str = Field(default="", max_length=20)
+    release: str = Field(default="", max_length=300)
+    fps: float | None = None
 
 
 class AdultPreviewImage(BaseModel):
@@ -209,6 +301,7 @@ class SearchResponse(BaseModel):
     total_pages: int = 1
     total_found: int = 0
     results: list[SearchResultItem]
+    series_groups: list[SeriesGroup] = Field(default_factory=list)
     ai_ranking: SmartRankingSummary | None = None
     vault_active: bool = False  # True if stealth mode active
     deep_active: bool = False
@@ -297,6 +390,8 @@ class TorrentQueueItem(BaseModel):
     peers: int
     # Sequential + first/last-piece priority on: can be watched while downloading.
     streaming: bool = False
+    # Set when the files look unsafe (a program posing as, or next to, a video).
+    file_warning: str | None = None
 
 
 class QueueActionRequest(BaseModel):

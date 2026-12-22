@@ -49,6 +49,8 @@ from backend.app.services.prowlarr import (
     _search_meta_var,
     prowlarr_client,
 )
+from backend.app.services.release_cache import query_release_cache, upsert_releases
+from backend.app.services.release_parse import sort_by_resolution_desc
 from backend.app.services.search_scoring import (
     _build_dedup_key,
     _normalize_title,
@@ -57,6 +59,7 @@ from backend.app.services.search_scoring import (
     fuse_deep_search_lists,
     matches_format_filter,
 )
+from backend.app.services.series_groups import group_series
 from backend.app.services.streaming import (
     PREVIEW_TOKEN_TTL_SECONDS,
     create_preview_token,
@@ -281,6 +284,17 @@ async def _fetch_deep_search_lists(
     return collected
 
 
+def _is_games_category(category: str) -> bool:
+    return (category or "").strip().lower() in {"games", "game", "pc games"}
+
+
+async def _library_lookup(query: str, category: str, vault_unlocked: bool) -> list[dict[str, Any]]:
+    """Library mirror hits; the *arr mirror only holds movies and series, so Games skips it."""
+    if _is_games_category(category):
+        return []
+    return await query_library_fts(query_terms=query, vault_unlocked=vault_unlocked)
+
+
 async def _execute_live_search(
     query: str,
     category: str,
@@ -293,7 +307,7 @@ async def _execute_live_search(
 ) -> tuple[list[dict[str, Any]], SmartRankingSummary | None]:
     """Run Prowlarr lookup (cached) + FTS5 mirror + WSM/RRF deduplication + heuristic scoring."""
     history_coro = _load_grab_history(vault_unlocked=vault_unlocked, db=db)
-    mirror_coro = query_library_fts(query_terms=query, vault_unlocked=vault_unlocked)
+    mirror_coro = _library_lookup(query, category, vault_unlocked)
 
     deep_tok = _search_deep_var.set(deep)
     meta_tok = _search_meta_var.set(meta_sink)
@@ -499,27 +513,45 @@ async def stream_search_results(
     async def _event_stream() -> AsyncIterator[str]:
         started_mono = time.monotonic()
 
-        library_matches, history_res = await asyncio.gather(
-            query_library_fts(query_terms=q, vault_unlocked=vault_unlocked),
+        library_matches, history_res, persistent_hits = await asyncio.gather(
+            _library_lookup(q, effective_category, vault_unlocked),
             _load_grab_history(vault_unlocked=vault_unlocked, db=None),
+            query_release_cache(
+                query=q,
+                category=effective_category,
+                vault_unlocked=vault_unlocked,
+                limit=80,
+            ),
+        )
+        # Re-verify vault grant after initial awaits so an expiring grant never leaks adult rows in `local`.
+        local_vault_unlocked = check_vault_unlocked(session)
+        if is_adult_cat and not local_vault_unlocked:
+            return
+        local_cache_key = (
+            cache_key
+            if local_vault_unlocked == vault_unlocked
+            else make_search_cache_key(q, effective_category, local_vault_unlocked, deep=deep)
         )
         safe_library = [
-            m for m in library_matches if vault_unlocked or str(m.get("service") or "").lower() != "whisparr"
+            m for m in library_matches if local_vault_unlocked or str(m.get("service") or "").lower() != "whisparr"
         ]
         history_rows = history_res or []
         grabbed_hashes = {h[0].lower() for h in history_rows if h[0]}
         grabbed_titles = {h[1].lower() for h in history_rows if h[1]}
 
-        cached_entry, cache_status = search_cache.get_swr(cache_key) if use_shared_cache else (None, "miss")
+        cached_entry, cache_status = search_cache.get_swr(local_cache_key) if use_shared_cache else (None, "miss")
         seen_keys: set[str] = set()
         seen_guids: set[str] = set()
+        # Track rows that came only from persistent release_cache so live batches can refresh them.
+        stale_persistent_keys: set[str] = set()
+        stale_persistent_guids: set[str] = set()
         sent_rows: list[dict[str, Any]] = []
         cached_ai: SmartRankingSummary | None = None
 
         if cached_entry is not None:
             cached_raw, cached_ai = cached_entry
             for item in cached_raw[:MAX_SEARCH_RESULTS]:
-                if not vault_unlocked and is_adult_item(item):
+                if not local_vault_unlocked and is_adult_item(item):
                     continue
                 dkey = _build_dedup_key(item)
                 guid = str(item.get("guid") or "")
@@ -528,9 +560,31 @@ async def stream_search_results(
                 seen_keys.add(dkey)
                 if guid:
                     seen_guids.add(guid)
+                if item.get("cached_age_minutes") is not None:
+                    stale_persistent_keys.add(dkey)
+                    if guid:
+                        stale_persistent_guids.add(guid)
                 sent_rows.append(dict(item))
 
-        serialized_local = [_serialize_search_item(r, session, vault_unlocked) for r in sent_rows]
+        if persistent_hits:
+            actionable_persistent = _annotate_actionable_releases(persistent_hits, grabbed_hashes, grabbed_titles)
+            for item in actionable_persistent:
+                if len(sent_rows) >= MAX_SEARCH_RESULTS:
+                    break
+                if not local_vault_unlocked and is_adult_item(item):
+                    continue
+                dkey = _build_dedup_key(item)
+                guid = str(item.get("guid") or "")
+                if dkey in seen_keys or (guid and guid in seen_guids):
+                    continue
+                seen_keys.add(dkey)
+                stale_persistent_keys.add(dkey)
+                if guid:
+                    seen_guids.add(guid)
+                    stale_persistent_guids.add(guid)
+                sent_rows.append(dict(item))
+
+        serialized_local = [_serialize_search_item(r, session, local_vault_unlocked) for r in sent_rows]
         yield _format_sse(
             "local",
             {
@@ -541,7 +595,7 @@ async def stream_search_results(
                 "library_matches": safe_library,
                 "results": serialized_local,
                 "ai_ranking": cached_ai.model_dump(mode="json") if cached_ai is not None else None,
-                "vault_active": not vault_unlocked,
+                "vault_active": not local_vault_unlocked,
                 "deep_active": deep,
             },
         )
@@ -559,7 +613,7 @@ async def stream_search_results(
                     False,
                     bool(cached_ai is not None and cached_ai.ai_active),
                     len(sent_rows),
-                    vault_unlocked,
+                    vault_unlocked or local_vault_unlocked,
                     duration_ms,
                     {},
                     [],
@@ -594,7 +648,7 @@ async def stream_search_results(
         async for msg in prowlarr_client.search_stream(
             query=q,
             category=effective_category,
-            vault_unlocked=vault_unlocked,
+            vault_unlocked=local_vault_unlocked,
             limit=limit,
             deep=deep,
             is_disconnected=request.is_disconnected,
@@ -632,12 +686,29 @@ async def stream_search_results(
 
             fresh_rows: list[dict[str, Any]] = []
             for row in scored_batch:
-                if len(sent_rows) + len(fresh_rows) >= MAX_SEARCH_RESULTS:
-                    break
                 if not batch_vault_unlocked and is_adult_item(row):
                     continue
                 dkey = _build_dedup_key(row)
                 guid = str(row.get("guid") or "")
+                is_refreshing_persistent = dkey in stale_persistent_keys or (guid and guid in stale_persistent_guids)
+                if is_refreshing_persistent:
+                    stale_persistent_keys.discard(dkey)
+                    if guid:
+                        stale_persistent_guids.discard(guid)
+                    sent_rows = [
+                        existing
+                        for existing in sent_rows
+                        if _build_dedup_key(existing) != dkey and (not guid or existing.get("guid") != guid)
+                    ]
+                    row["cached_seen_at"] = None
+                    row["cached_age_minutes"] = None
+                    fresh_rows.append(row)
+                    continue
+                if len(sent_rows) + len(fresh_rows) >= MAX_SEARCH_RESULTS:
+                    # Keep scanning if unrefreshed persistent rows could still match later in this batch.
+                    if stale_persistent_keys or stale_persistent_guids:
+                        continue
+                    break
                 if dkey in seen_keys or (guid and guid in seen_guids):
                     # Upgrade already-sent copy in-memory if this copy has more seeders.
                     for existing in sent_rows:
@@ -689,12 +760,7 @@ async def stream_search_results(
 
         # Build the replacement cache entry strictly from the complete live result set so
         # stale rows are dropped and higher-seeded duplicates are preserved.
-        if (
-            use_shared_cache
-            and all_live_actionable
-            and not timed_out_indexers
-            and final_vault_unlocked == vault_unlocked
-        ):
+        if all_live_actionable:
             live_deduped = deduplicate_and_score_results(
                 query=q,
                 raw_results=all_live_actionable,
@@ -706,7 +772,14 @@ async def stream_search_results(
                 library_items=safe_library,
             )
             live_sorted = sorted(live_enriched, key=_smart_sort_key, reverse=True)
-            search_cache.set(cache_key, (live_sorted, live_ai))
+            background_tasks.add_task(
+                upsert_releases,
+                live_sorted,
+                query=q,
+                category=effective_category,
+            )
+            if use_shared_cache and not timed_out_indexers and final_vault_unlocked == vault_unlocked:
+                search_cache.set(cache_key, (live_sorted, live_ai))
 
         ranking = [str(r.get("guid") or "") for r in final_sorted if r.get("guid")]
         duration_ms = max(0, int((time.monotonic() - started_mono) * 1000))
@@ -719,7 +792,7 @@ async def stream_search_results(
                 False,
                 bool(final_ai is not None and final_ai.ai_active),
                 len(final_sorted),
-                final_vault_unlocked,
+                vault_unlocked or final_vault_unlocked,
                 duration_ms,
                 indexer_timings,
                 timed_out_indexers,
@@ -858,6 +931,13 @@ async def perform_search(
         )
         if all_enriched and not search_meta.get("timed_out_indexers"):
             search_cache.set(cache_key, (all_enriched, ai_summary))
+        if all_enriched:
+            background_tasks.add_task(
+                upsert_releases,
+                all_enriched,
+                query=payload.query,
+                category=payload.category,
+            )
 
         # Decouple SearchLog DB commit from request latency via BackgroundTasks
         if not is_prefetch:
@@ -869,7 +949,7 @@ async def perform_search(
                 payload.ai_smart_search,
                 payload.ai_smart_search or (ai_summary is not None and ai_summary.ai_active),
                 len(all_enriched),
-                check_vault_unlocked(session),
+                vault_unlocked or check_vault_unlocked(session),
                 duration_ms_log,
                 search_meta.get("indexer_timings"),
                 search_meta.get("timed_out_indexers"),
@@ -886,6 +966,8 @@ async def perform_search(
         sorted_items.sort(key=lambda r: r.get("size", 0))
     elif sort_by == "newest":
         sorted_items.sort(key=lambda r: r.get("publish_date") or "", reverse=True)
+    elif sort_by == "resolution_desc":
+        sort_by_resolution_desc(sorted_items)
     else:  # "smart" (default)
         sorted_items.sort(
             key=lambda r: (
@@ -927,6 +1009,12 @@ async def perform_search(
         for r in paged_slice
     ]
 
+    series_groups = []
+    if payload.category.strip().lower() in {"all", "tv", "tv shows", "shows", "series"}:
+        series_groups = group_series(
+            [SearchResultItem(**r) for r in sorted_items if not r.get("is_adult") and not is_adult_item(r)]
+        )
+
     duration_ms = max(0, int((time.monotonic() - started_mono) * 1000))
     return SearchResponse(
         query=payload.query,
@@ -938,6 +1026,7 @@ async def perform_search(
         total_pages=total_pages,
         total_found=total_found,
         results=result_items,
+        series_groups=series_groups,
         ai_ranking=visible_ai_summary,
         vault_active=not vault_unlocked,
         deep_active=payload.deep,

@@ -56,16 +56,82 @@ export function formatDurationLabel(seconds: number): string {
   return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${mins}:${pad(secs)}`;
 }
 
+export type QueueStateTone = 'active' | 'done' | 'paused' | 'error' | 'queued';
+
+export interface QueueStateDisplay {
+  label: string;
+  tone: QueueStateTone;
+}
+
+const RAW_STATE_MAP: Record<string, QueueStateDisplay> = {
+  downloading: { label: 'Downloading', tone: 'active' },
+  forceddl: { label: 'Downloading', tone: 'active' },
+  metadl: { label: 'Finding peers', tone: 'active' },
+  forcedmetadl: { label: 'Finding peers', tone: 'active' },
+  stalleddl: { label: 'Stalled', tone: 'error' },
+  queueddl: { label: 'Queued', tone: 'queued' },
+  pauseddl: { label: 'Paused', tone: 'paused' },
+  stoppeddl: { label: 'Paused', tone: 'paused' },
+  uploading: { label: 'Seeding', tone: 'done' },
+  forcedup: { label: 'Seeding', tone: 'done' },
+  stalledup: { label: 'Seeding', tone: 'done' },
+  queuedup: { label: 'Queued', tone: 'done' },
+  pausedup: { label: 'Complete', tone: 'done' },
+  stoppedup: { label: 'Complete', tone: 'done' },
+  checkingdl: { label: 'Checking', tone: 'queued' },
+  checkingup: { label: 'Checking', tone: 'queued' },
+  checkingresumedata: { label: 'Checking', tone: 'queued' },
+  moving: { label: 'Moving', tone: 'queued' },
+  allocating: { label: 'Preparing', tone: 'queued' },
+  error: { label: 'Error', tone: 'error' },
+  missingfiles: { label: 'Missing files', tone: 'error' },
+};
+
+export function isQueueItemPaused(state: string): boolean {
+  const s = (state || '').toLowerCase();
+  return s.includes('pause') || s.includes('stop');
+}
+
+export function isQueueItemDownloading(state: string, progressPct: number): boolean {
+  const s = (state || '').toLowerCase();
+  if (isQueueItemPaused(s)) return false;
+  if (s === 'error' || s === 'missingfiles') return false;
+  if (s.includes('up') || Number(progressPct || 0) >= 100) return false;
+  return true;
+}
+
+export function formatQueueState(state: string, progressPct: number): QueueStateDisplay {
+  const raw = (state || '').trim();
+  const key = raw.toLowerCase();
+  const mapped = RAW_STATE_MAP[key];
+  if (mapped) return mapped;
+  if (key.includes('error') || key.includes('missing')) {
+    return { label: 'Error', tone: 'error' };
+  }
+  if (isQueueItemPaused(key)) {
+    return { label: progressPct >= 100 ? 'Complete' : 'Paused', tone: progressPct >= 100 ? 'done' : 'paused' };
+  }
+  if (progressPct >= 100 || key.includes('up')) {
+    return { label: 'Seeding', tone: 'done' };
+  }
+  if (key.includes('dl') || key.includes('download')) {
+    return { label: 'Downloading', tone: 'active' };
+  }
+  return { label: raw || 'Unknown', tone: 'queued' };
+}
+
 export function matchesQueueQuery(
   item: QueueTorrentItem,
   queryTokens: string[],
   resInfo: { key: Exclude<ResolutionKey, 'all'> | null; label: string | null },
 ): boolean {
   if (queryTokens.length === 0) return true;
+  const stateDisplay = formatQueueState(item.state || '', Number(item.progress || 0));
   const haystackParts = [
     item.name || '',
     item.category || '',
     item.state || '',
+    stateDisplay.label,
     resInfo.label || '',
     resInfo.key || '',
   ];

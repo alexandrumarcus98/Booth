@@ -344,7 +344,7 @@ async def test_whisparr_on_demand_moviefile_resolution_and_manifest_404(monkeypa
         # 2. radarr:999 with neither file_path nor jf_id returns 404 from /manifest
         missing_res = await client.get("/api/stream/radarr:999/manifest")
         assert missing_res.status_code == 404
-        assert "Media file path not available" in missing_res.json()["detail"]
+        assert missing_res.json()["detail"] == "Nothing is downloaded for this title yet."
 
 
 @pytest.mark.asyncio
