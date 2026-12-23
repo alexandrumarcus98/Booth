@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
 import { apiFetch } from '@/lib/api';
 import { SearchIcon } from '@/components/ui';
 import LibraryTile from './LibraryTile';
@@ -17,6 +18,7 @@ export interface LibraryViewProps {
 
 /** Library page: mirrored movies and series with a filter box, kind pills and sort. */
 export default function LibraryView({ vaultUnlocked, onOpenPlayer, onPrefetchManifest }: LibraryViewProps) {
+  const navigate = useNavigate();
   const [library, setLibrary] = useState<LibraryResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
@@ -126,6 +128,9 @@ export default function LibraryView({ vaultUnlocked, onOpenPlayer, onPrefetchMan
                 playId={id}
                 onOpenPlayer={onOpenPlayer}
                 onPrefetchManifest={onPrefetchManifest}
+                onSearchReleases={(q, cat) => {
+                  void navigate({ to: '/search', search: { q, cat } });
+                }}
               />
               {!id.startsWith('whisparr:') && (
                 <LibrarySubtitles

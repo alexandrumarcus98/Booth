@@ -88,6 +88,20 @@
     }
   }
 
+  .ws-tile--searchable {
+    cursor: pointer;
+
+    &:hover .ws-tile-play,
+    &:focus-visible .ws-tile-play {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    &:hover .ws-tile-missing {
+      color: var(--bp-ink);
+    }
+  }
+
   .ws-tile-missing {
     margin: 2px 0 0;
     color: var(--bp-muted);
