@@ -1,4 +1,9 @@
 import { useEffect, useState } from 'react';
+import {
+  SUBTITLE_LANGS,
+  getPreferredSubtitleLang,
+  setPreferredSubtitleLang,
+} from '@/features/player/subtitlePrefs';
 import type { OnlineSubtitleHit } from '@/types/api';
 
 interface SubtitleFinderProps {
@@ -6,16 +11,6 @@ interface SubtitleFinderProps {
   year?: number | null;
   mediaType: string;
 }
-
-const LANGS: Array<[string, string]> = [
-  ['en', 'English'],
-  ['ro', 'Romanian'],
-  ['es', 'Spanish'],
-  ['fr', 'French'],
-  ['de', 'German'],
-  ['it', 'Italian'],
-  ['pt-br', 'Portuguese (BR)'],
-];
 
 type Status = 'idle' | 'loading' | 'done' | 'off' | 'error';
 
@@ -25,7 +20,7 @@ type Status = 'idle' | 'loading' | 'done' | 'off' | 'error';
  */
 export function SubtitleFinder({ title, year, mediaType }: SubtitleFinderProps) {
   const [open, setOpen] = useState(false);
-  const [lang, setLang] = useState('en');
+  const [lang, setLang] = useState(getPreferredSubtitleLang);
   const [season, setSeason] = useState('');
   const [episode, setEpisode] = useState('');
   const [status, setStatus] = useState<Status>('idle');
@@ -73,8 +68,15 @@ export function SubtitleFinder({ title, year, mediaType }: SubtitleFinderProps) 
           <div className="ws-subfind-controls">
             <label>
               <span className="bp-muted">Language</span>
-              <select value={lang} onChange={(e) => setLang(e.target.value)}>
-                {LANGS.map(([code, name]) => (
+              <select
+                value={lang}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setLang(next);
+                  setPreferredSubtitleLang(next);
+                }}
+              >
+                {SUBTITLE_LANGS.map(([code, name]) => (
                   <option key={code} value={code}>
                     {name}
                   </option>

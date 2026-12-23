@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { Modal } from '@/components/ui';
+import {
+  SUBTITLE_LANGS,
+  getPreferredSubtitleLang,
+  setPreferredSubtitleLang,
+} from '@/features/player/subtitlePrefs';
 import type { LibrarySubtitle, LibrarySubtitlesResponse } from '@/types/api';
 
 interface LibrarySubtitlesProps {
@@ -11,16 +16,6 @@ interface LibrarySubtitlesProps {
   isShow: boolean;
 }
 
-const LANGS: Array<[string, string]> = [
-  ['en', 'English'],
-  ['ro', 'Romanian'],
-  ['es', 'Spanish'],
-  ['fr', 'French'],
-  ['de', 'German'],
-  ['it', 'Italian'],
-  ['pt-br', 'Portuguese (BR)'],
-];
-
 type Status = 'loading' | 'done' | 'error';
 
 /**
@@ -29,7 +24,7 @@ type Status = 'loading' | 'done' | 'error';
  */
 export function LibrarySubtitles({ itemId, title, year, isShow }: LibrarySubtitlesProps) {
   const [open, setOpen] = useState(false);
-  const [lang, setLang] = useState('en');
+  const [lang, setLang] = useState(getPreferredSubtitleLang);
   const [season, setSeason] = useState('');
   const [episode, setEpisode] = useState('');
   const [status, setStatus] = useState<Status>('loading');
@@ -127,8 +122,15 @@ export function LibrarySubtitles({ itemId, title, year, isShow }: LibrarySubtitl
           <div className="ws-subfind-controls">
             <label>
               <span className="bp-muted">Language</span>
-              <select value={lang} onChange={(e) => setLang(e.target.value)}>
-                {LANGS.map(([code, name]) => (
+              <select
+                value={lang}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setLang(next);
+                  setPreferredSubtitleLang(next);
+                }}
+              >
+                {SUBTITLE_LANGS.map(([code, name]) => (
                   <option key={code} value={code}>
                     {name}
                   </option>

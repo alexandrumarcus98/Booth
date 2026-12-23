@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { OnlineSubtitleHit } from '@/types/api';
 import { onlineSubtitleQuery } from './subtitles';
+import { getPreferredSubtitleLang } from './subtitlePrefs';
 
 export interface OpenSubtitlesState {
   enabled: boolean;
@@ -20,8 +21,9 @@ export function useOpenSubtitles(
   title: string,
   isAdult: boolean,
   active: boolean,
-  lang = 'en',
+  lang?: string,
 ): OpenSubtitlesState {
+  const effectiveLang = lang ?? getPreferredSubtitleLang();
   const [state, setState] = useState<OpenSubtitlesState>(IDLE);
 
   useEffect(() => {
@@ -30,7 +32,7 @@ export function useOpenSubtitles(
       setState(IDLE);
       return;
     }
-    const params = new URLSearchParams({ item_id: itemId as string, q: query.q, lang });
+    const params = new URLSearchParams({ item_id: itemId as string, q: query.q, lang: effectiveLang });
     if (query.season !== undefined) params.set('season', String(query.season));
     if (query.episode !== undefined) params.set('episode', String(query.episode));
     if (query.year !== undefined) params.set('year', String(query.year));
@@ -48,7 +50,7 @@ export function useOpenSubtitles(
         setState({ enabled: true, hits: [], loading: false, error: err instanceof Error ? err.message : 'failed' });
       });
     return () => ctrl.abort();
-  }, [itemId, title, isAdult, active, lang]);
+  }, [itemId, title, isAdult, active, effectiveLang]);
 
   return state;
 }
