@@ -1,25 +1,45 @@
-import { PlayIcon } from '@/components/ui';
+import { PlayIcon, SearchIcon } from '@/components/ui';
 import type { LibraryItem } from '@/types/api';
+import { resolveMissingSearchTarget } from './libraryTile';
 
 interface LibraryTileProps {
   item: LibraryItem;
   playId: string;
   onOpenPlayer: (itemId: string, title: string) => void;
   onPrefetchManifest: (itemId: string) => void;
+  onSearchReleases?: (query: string, category: 'movies' | 'tv') => void;
 }
 
-/** Poster tile for a library title. Titles with no file on disk can't be played. */
-export default function LibraryTile({ item, playId, onOpenPlayer, onPrefetchManifest }: LibraryTileProps) {
+/** Poster tile for a library title. Missing movies/shows jump straight to release search. */
+export default function LibraryTile({
+  item,
+  playId,
+  onOpenPlayer,
+  onPrefetchManifest,
+  onSearchReleases,
+}: LibraryTileProps) {
   const missing = item.has_file === false;
+  const searchTarget = missing && onSearchReleases ? resolveMissingSearchTarget(item, playId) : null;
+  const isDisabled = missing && !searchTarget;
   const meta = [item.year, item.resolution, item.type].filter(Boolean).join(' · ');
+
   return (
     <button
       type="button"
-      className={`ws-tile${missing ? ' ws-tile--missing' : ''}`}
-      disabled={missing}
+      className={`ws-tile${missing ? ' ws-tile--missing' : ''}${searchTarget ? ' ws-tile--searchable' : ''}`}
+      disabled={isDisabled}
+      aria-label={searchTarget ? `Search releases for ${item.title}` : undefined}
       onMouseEnter={missing ? undefined : () => onPrefetchManifest(playId)}
       onFocus={missing ? undefined : () => onPrefetchManifest(playId)}
-      onClick={missing ? undefined : () => onOpenPlayer(playId, item.title)}
+      onClick={() => {
+        if (searchTarget && onSearchReleases) {
+          onSearchReleases(searchTarget.query, searchTarget.category);
+          return;
+        }
+        if (!missing) {
+          onOpenPlayer(playId, item.title);
+        }
+      }}
     >
       <div className="ws-tile-art">
         {item.poster_url ? (
@@ -34,11 +54,20 @@ export default function LibraryTile({ item, playId, onOpenPlayer, onPrefetchMani
             <PlayIcon />
           </span>
         )}
+        {searchTarget && (
+          <span className="ws-tile-play" aria-hidden="true">
+            <SearchIcon />
+          </span>
+        )}
       </div>
       <div className="ws-tile-body">
         <h3 className="ws-tile-title">{item.title}</h3>
         {meta && <p className="ws-tile-meta">{meta}</p>}
-        {missing && <p className="ws-tile-missing">Not downloaded</p>}
+        {missing && (
+          <p className="ws-tile-missing">
+            {searchTarget ? 'Not downloaded · Search' : 'Not downloaded'}
+          </p>
+        )}
       </div>
     </button>
   );

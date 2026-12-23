@@ -117,6 +117,7 @@ export default function IdleLibraryView({
                   playId={idStr}
                   onOpenPlayer={onOpenPlayer}
                   onPrefetchManifest={onPrefetchManifest}
+                  onSearchReleases={(q) => onRunSearch(q)}
                 />
               </article>
             );
