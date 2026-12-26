@@ -85,6 +85,8 @@ export interface LibraryItem {
   preview_token?: string | null;
   /** False when the *arr service has no file on disk for this title yet. */
   has_file?: boolean;
+  /** Download progress percentage (0-100) for direct qBittorrent items. */
+  progress_pct?: number | null;
 }
 
 export interface LibraryResponse {
@@ -94,6 +96,7 @@ export interface LibraryResponse {
   total_movies: number;
   total_shows: number;
   total_adult: number;
+  qbit_stale?: boolean;
 }
 
 export interface StreamManifestResponse {

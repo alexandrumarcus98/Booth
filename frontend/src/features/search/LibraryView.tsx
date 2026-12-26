@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { LayoutGrid, List } from 'lucide-react';
-import { useGetLibraryQuery } from '@/app/api';
+import { useGetLibraryQuery, useRefreshLibraryMutation } from '@/app/api';
 import { PlayIcon, RefreshIcon, SearchIcon } from '@/components/ui';
 import LibraryTile from './LibraryTile';
 import { LibrarySubtitles } from './LibrarySubtitles';
@@ -9,8 +9,11 @@ import {
   LIBRARY_PAGE_SIZE,
   filterAndSortLibrary,
   formatLibraryResolutionLabel,
+  formatMissingStatusLabel,
+  getStoredLibraryFilters,
   getStoredLibraryView,
   paginateLibrary,
+  setStoredLibraryFilters,
   setStoredLibraryView,
   type LibraryKindFilter,
   type LibraryResolutionFilter,
@@ -46,8 +49,13 @@ function LibraryListRow({
   const { item, playId, kind, source } = entry;
   const missing = item.has_file === false;
   const searchTarget = missing ? resolveMissingSearchTarget(item, playId) : null;
-  const adultCover = useAdultCover(item.poster_url ? null : item.preview_token, vaultUnlocked);
+  const adultCover = useAdultCover(
+    playId,
+    item.poster_url ? null : item.preview_token,
+    vaultUnlocked,
+  );
   const coverUrl = item.poster_url || adultCover;
+  const missingLabel = formatMissingStatusLabel(item);
   const resBadge = formatLibraryResolutionLabel(item);
   const canSubtitles = !playId.startsWith('whisparr:') && !playId.startsWith('qb:');
 
@@ -74,7 +82,7 @@ function LibraryListRow({
         </p>
       </div>
       <span className={`ws-dl-state${missing ? '' : ' is-done'}`}>
-        {missing ? 'Not downloaded' : 'Ready'}
+        {missing ? missingLabel : 'Ready'}
       </span>
       <div className="bp-library-row-actions">
         {canSubtitles && (
@@ -126,17 +134,22 @@ export default function LibraryView({ vaultUnlocked, onOpenPlayer, onPrefetchMan
     error: queryError,
     isLoading,
     isFetching,
-    refetch,
   } = useGetLibraryQuery(vaultUnlocked);
+  const [refreshLibrary, { isLoading: isRefreshing }] = useRefreshLibraryMutation();
 
-  const [kind, setKind] = useState<LibraryKindFilter>('all');
-  const [status, setStatus] = useState<LibraryStatusFilter>('all');
-  const [resolution, setResolution] = useState<LibraryResolutionFilter>('all');
-  const [source, setSource] = useState<LibrarySourceFilter>('all');
-  const [sort, setSort] = useState<LibrarySortOrder>('default');
-  const [text, setText] = useState('');
+  const initialFilters = useMemo(() => getStoredLibraryFilters(vaultUnlocked), [vaultUnlocked]);
+  const [kind, setKind] = useState<LibraryKindFilter>(initialFilters.kind);
+  const [status, setStatus] = useState<LibraryStatusFilter>(initialFilters.status);
+  const [resolution, setResolution] = useState<LibraryResolutionFilter>(initialFilters.resolution);
+  const [source, setSource] = useState<LibrarySourceFilter>(initialFilters.source);
+  const [sort, setSort] = useState<LibrarySortOrder>(initialFilters.sort);
+  const [text, setText] = useState(initialFilters.text);
   const [view, setView] = useState<LibraryViewMode>(getStoredLibraryView);
   const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    setStoredLibraryFilters({ kind, status, resolution, source, sort, text });
+  }, [kind, status, resolution, source, sort, text]);
 
   useEffect(() => {
     if (!vaultUnlocked && kind === 'adult') {
@@ -271,11 +284,11 @@ export default function LibraryView({ vaultUnlocked, onOpenPlayer, onPrefetchMan
           <button
             type="button"
             className="bp-pill bp-pill-ghost"
-            onClick={() => void refetch()}
-            disabled={isFetching}
+            onClick={() => void refreshLibrary(vaultUnlocked)}
+            disabled={isFetching || isRefreshing}
           >
             <RefreshIcon />
-            <span>{isFetching ? 'Syncing…' : 'Refresh'}</span>
+            <span>{isFetching || isRefreshing ? 'Syncing…' : 'Refresh'}</span>
           </button>
         </div>
       </div>
@@ -364,6 +377,13 @@ export default function LibraryView({ vaultUnlocked, onOpenPlayer, onPrefetchMan
       </div>
 
       {errorMessage && <div className="bp-alert">{errorMessage}</div>}
+      {library?.qbit_stale && (
+        <div className="bp-card" role="status" style={{ marginBottom: 14 }}>
+          <p className="bp-muted" style={{ margin: 0 }}>
+            qBittorrent is responding slowly — showing your last known direct downloads.
+          </p>
+        </div>
+      )}
       {isLoading && !library && !errorMessage && <p className="bp-muted">Loading library…</p>}
       {library && filtered.length === 0 && (
         <p className="bp-muted">Nothing matches your current filters.</p>

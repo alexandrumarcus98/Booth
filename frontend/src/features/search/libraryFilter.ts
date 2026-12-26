@@ -24,6 +24,79 @@ export interface TaggedLibraryItem {
 
 export const LIBRARY_PAGE_SIZE = 24;
 export const LIBRARY_VIEW_STORAGE_KEY = 'muuvies_library_view';
+export const LIBRARY_FILTERS_STORAGE_KEY = 'muuvies_library_filters';
+
+export interface StoredLibraryFilters {
+  kind: LibraryKindFilter;
+  status: LibraryStatusFilter;
+  resolution: LibraryResolutionFilter;
+  source: LibrarySourceFilter;
+  sort: LibrarySortOrder;
+  text: string;
+}
+
+const DEFAULT_FILTERS: StoredLibraryFilters = {
+  kind: 'all',
+  status: 'all',
+  resolution: 'all',
+  source: 'all',
+  sort: 'default',
+  text: '',
+};
+
+const VALID_KINDS = new Set<LibraryKindFilter>(['all', 'movies', 'tv', 'adult']);
+const VALID_STATUSES = new Set<LibraryStatusFilter>(['all', 'downloaded', 'missing']);
+const VALID_RESOLUTIONS = new Set<LibraryResolutionFilter>(['all', '2160p', '1080p', '720p', '480p', 'vr']);
+const VALID_SOURCES = new Set<LibrarySourceFilter>(['all', 'arr', 'qb']);
+const VALID_SORTS = new Set<LibrarySortOrder>([
+  'default',
+  'title_asc',
+  'title_desc',
+  'year_desc',
+  'year_asc',
+  'resolution_desc',
+  'downloaded_first',
+]);
+
+export function getStoredLibraryFilters(vaultUnlocked: boolean): StoredLibraryFilters {
+  try {
+    if (typeof window === 'undefined') return { ...DEFAULT_FILTERS };
+    const raw = window.sessionStorage.getItem(LIBRARY_FILTERS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_FILTERS };
+    const parsed = JSON.parse(raw) as Partial<StoredLibraryFilters>;
+    const rawKind = parsed.kind && VALID_KINDS.has(parsed.kind) ? parsed.kind : 'all';
+    return {
+      kind: rawKind === 'adult' && !vaultUnlocked ? 'all' : rawKind,
+      status: parsed.status && VALID_STATUSES.has(parsed.status) ? parsed.status : 'all',
+      resolution:
+        parsed.resolution && VALID_RESOLUTIONS.has(parsed.resolution) ? parsed.resolution : 'all',
+      source: parsed.source && VALID_SOURCES.has(parsed.source) ? parsed.source : 'all',
+      sort: parsed.sort && VALID_SORTS.has(parsed.sort) ? parsed.sort : 'default',
+      text: typeof parsed.text === 'string' ? parsed.text : '',
+    };
+  } catch {
+    return { ...DEFAULT_FILTERS };
+  }
+}
+
+export function setStoredLibraryFilters(filters: StoredLibraryFilters): void {
+  try {
+    if (typeof window !== 'undefined') {
+      const safe = filters.kind === 'adult' ? { ...filters, kind: 'all' as LibraryKindFilter } : filters;
+      window.sessionStorage.setItem(LIBRARY_FILTERS_STORAGE_KEY, JSON.stringify(safe));
+    }
+  } catch {
+    // Ignore storage errors (private mode / quota).
+  }
+}
+
+export function formatMissingStatusLabel(item: LibraryItem): string {
+  const pct = typeof item.progress_pct === 'number' ? item.progress_pct : null;
+  if (pct !== null && pct > 0 && pct < 100) {
+    return `Downloading ${Math.round(pct)}%`;
+  }
+  return 'Not downloaded';
+}
 
 const RES_RANK: Record<string, number> = {
   '2160p': 4,

@@ -100,6 +100,19 @@ export const muuviesApi = createApi({
       keepUnusedDataFor: 120,
       providesTags: ['Library'],
     }),
+    refreshLibrary: builder.mutation<LibraryResponse, boolean>({
+      query: () => ({ url: '/api/library?refresh=1' }),
+      async onQueryStarted(vaultUnlocked, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          dispatch(
+            muuviesApi.util.updateQueryData('getLibrary', vaultUnlocked, () => data),
+          );
+        } catch {
+          // Keep existing cached library on refresh failure.
+        }
+      },
+    }),
     queueAction: builder.mutation<unknown, { hashes: string[]; action: 'pause' | 'resume' | 'delete'; delete_files?: boolean }>({
       query: (body) => ({ url: '/api/queue/action', method: 'POST', body }),
       invalidatesTags: ['Queue', 'Telemetry', 'Activity', 'Library'],
@@ -321,6 +334,7 @@ export const {
   useGetTelemetryQuery,
   useGetQueueQuery,
   useGetLibraryQuery,
+  useRefreshLibraryMutation,
   useQueueActionMutation,
   useStartStreamModeMutation,
   useQuickGrabMutation,

@@ -1,12 +1,20 @@
-"""Tests for merging direct qBittorrent adult/movie torrents into /api/library."""
+"""Tests for merging direct qBittorrent torrents into /api/library."""
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
+import json
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from backend.app.services.library_mirror import merge_qbit_torrents_into_library
+from backend.app.services.library_mirror import (
+    _clean_torrent_display_title,
+    attach_adult_preview_tokens,
+    get_last_good_qbit_torrents,
+    merge_qbit_torrents_into_library,
+    remember_qbit_torrents,
+    reset_last_good_qbit_torrents,
+)
 
 
 def _base_overview() -> dict:
@@ -20,12 +28,30 @@ def _base_overview() -> dict:
                 "has_file": True,
                 "monitored": True,
                 "poster_url": "/api/media/preview/img/shrek.jpg",
-            }
+            },
+            {
+                "id": 2,
+                "title": "Avatar",
+                "clean_title": "avatar",
+                "year": 2009,
+                "has_file": True,
+                "monitored": True,
+                "poster_url": "/api/media/preview/img/avatar.jpg",
+            },
+            {
+                "id": 3,
+                "title": "Dune",
+                "clean_title": "dune",
+                "year": 2021,
+                "has_file": False,
+                "monitored": True,
+                "poster_url": "/api/media/preview/img/dune.jpg",
+            },
         ],
         "shows": [],
         "adult": [
             {
-                "id": 2,
+                "id": 4,
                 "title": "HobbyPorn: Sumiko Smile",
                 "clean_title": "hobbypornsumikosmile",
                 "year": 2026,
@@ -34,82 +60,70 @@ def _base_overview() -> dict:
                 "poster_url": None,
             }
         ],
-        "total_movies": 1,
+        "total_movies": 3,
         "total_shows": 0,
         "total_adult": 1,
     }
 
 
-def test_merge_qbit_adult_and_movie_torrents_vault_isolated():
-    """Direct qBittorrent adult grabs show only when vault is unlocked; movies dedupe against Radarr."""
+def test_clean_torrent_display_title():
+    assert _clean_torrent_display_title("Interstellar.2014.2160p.UHD.BluRay.x265-GRP") == "Interstellar"
+    assert _clean_torrent_display_title("Avatar.The.Way.of.Water.2022.1080p.WEB-DL") == "Avatar The Way of Water"
+    assert _clean_torrent_display_title("Dexter.S01E01.1080p.HEVC") == "Dexter"
+
+
+def test_merge_qbit_title_year_matching_and_tv_uncategorised():
     torrents = [
-        # Duplicate of Radarr "Shrek 2" -> skipped
-        {
-            "hash": "aaa111",
-            "name": "Shrek.2.2004.1080p.BluRay",
-            "category": "Movies",
-            "progress": 1.0,
-        },
-        # New direct movie grab -> included in movies
-        {
-            "hash": "bbb222",
-            "name": "Interstellar.2014.2160p.UHD",
-            "category": "Movies",
-            "progress": 1.0,
-        },
-        # Manual adult grab -> only visible when vault_unlocked=True
-        {
-            "hash": "ccc333",
-            "name": "Studio.Sample.Scene.2025.1080p.XXX",
-            "category": "adult-manual",
-            "progress": 1.0,
-        },
-        # Incomplete manual adult grab -> visible when unlocked with has_file=False
-        {
-            "hash": "ddd444",
-            "name": "Another.Adult.Clip.2026.720p",
-            "category": "adult",
-            "progress": 0.45,
-        },
-        # TV torrent -> not added to movies or adult
-        {
-            "hash": "eee555",
-            "name": "Dexter.S01E01.1080p",
-            "category": "TV Shows",
-            "progress": 1.0,
-        },
+        # Duplicate of Radarr "Shrek 2" (2004) -> skipped
+        {"hash": "aaa111", "name": "Shrek.2.2004.1080p.BluRay", "category": "Movies", "progress": 1.0},
+        # Sequel must NOT be hidden by Radarr "Avatar" (2009)
+        {"hash": "avt2022", "name": "Avatar.The.Way.of.Water.2022.2160p.UHD", "category": "Movies", "progress": 1.0},
+        # Finished direct copy MUST replace missing Radarr "Dune" (2021) keeping poster_url
+        {"hash": "dune21", "name": "Dune.2021.1080p.BluRay", "category": "Movies", "progress": 1.0},
+        # Uncategorised film -> included in movies
+        {"hash": "uncat1", "name": "Arrival.2016.1080p.WEB-DL", "category": "", "progress": 0.45},
+        # Direct TV grab -> included in shows
+        {"hash": "tv111", "name": "Severance.S02E01.1080p.WEB-DL", "category": "TV Shows", "progress": 1.0},
+        # Non-media game category -> excluded
+        {"hash": "game1", "name": "Some.Game.v1.2", "category": "Games", "progress": 1.0},
+        # Manual adult grabs -> Vault gated
+        {"hash": "ccc333", "name": "Studio.Sample.Scene.2025.1080p.XXX", "category": "adult-manual", "progress": 1.0},
+        {"hash": "ddd444", "name": "Another.Adult.Clip.2026.720p", "category": "adult", "progress": 0.45},
     ]
 
     locked = merge_qbit_torrents_into_library(_base_overview(), torrents, vault_unlocked=False)
     assert locked["total_adult"] == 0
     assert locked["adult"] == []
-    assert [m["id"] for m in locked["movies"]] == [1, "qb:bbb222"]
-    assert locked["total_movies"] == 2
-    assert locked["movies"][1]["has_file"] is True
-    assert locked["movies"][1]["year"] == 2014
-    assert locked["movies"][1]["resolution"] == "2160p"
+    movie_ids = [m["id"] for m in locked["movies"]]
+    assert movie_ids == [1, 2, "qb:dune21", "qb:avt2022", "qb:uncat1"]
+    dune = next(m for m in locked["movies"] if m["id"] == "qb:dune21")
+    assert dune["has_file"] is True
+    assert dune["poster_url"] == "/api/media/preview/img/dune.jpg"
+    avatar2 = next(m for m in locked["movies"] if m["id"] == "qb:avt2022")
+    assert avatar2["title"] == "Avatar The Way of Water"
+    assert avatar2["year"] == 2022
+    arrival = next(m for m in locked["movies"] if m["id"] == "qb:uncat1")
+    assert arrival["has_file"] is False
+    assert arrival["progress_pct"] == 45
+    assert [s["id"] for s in locked["shows"]] == ["qb:tv111"]
+    assert locked["shows"][0]["title"] == "Severance"
 
     unlocked = merge_qbit_torrents_into_library(_base_overview(), torrents, vault_unlocked=True)
-    assert [m["id"] for m in unlocked["movies"]] == [1, "qb:bbb222"]
-    assert [a["id"] for a in unlocked["adult"]] == [2, "qb:ccc333", "qb:ddd444"]
-    assert unlocked["total_adult"] == 3
-    assert unlocked["adult"][1]["has_file"] is True
-    assert unlocked["adult"][1]["type"] == "adult"
-    assert unlocked["adult"][2]["has_file"] is False
+    assert [a["id"] for a in unlocked["adult"]] == [4, "qb:ccc333", "qb:ddd444"]
+    assert unlocked["adult"][2]["progress_pct"] == 45
 
 
 @pytest.mark.asyncio
-async def test_library_endpoint_merges_qbit_torrents():
-    """get_library_overview merges direct qBittorrent torrents with strict Vault gating."""
+async def test_library_endpoint_refresh_and_stale_fallback():
+    """?refresh=1 forces live sync; qBittorrent timeout keeps last-good list with qbit_stale=True."""
     from backend.app.routers.library import get_library_overview
 
+    reset_last_good_qbit_torrents()
+    empty = AsyncMock(
+        return_value={"movies": [], "shows": [], "adult": [], "total_movies": 0, "total_shows": 0, "total_adult": 0}
+    )
     fake_torrents = [
-        {
-            "hash": "abc123def456",
-            "name": "Blade.Runner.2049.2017.1080p",
-            "category": "Movies",
-            "progress": 1.0,
-        },
+        {"hash": "abc123def456", "name": "Blade.Runner.2049.2017.1080p", "category": "Movies", "progress": 1.0},
         {
             "hash": "deadbeef0001",
             "name": "Secret.Adult.Movie.2025.1080p.XXX",
@@ -117,42 +131,39 @@ async def test_library_endpoint_merges_qbit_torrents():
             "progress": 1.0,
         },
     ]
-    empty = AsyncMock(
-        return_value={
-            "movies": [],
-            "shows": [],
-            "adult": [],
-            "total_movies": 0,
-            "total_shows": 0,
-            "total_adult": 0,
-        }
-    )
+
+    sync_mock = AsyncMock(return_value={})
+    qb_mock = AsyncMock(return_value=(True, fake_torrents))
+    with (
+        patch("backend.app.routers.library.sync_library_mirror", new=sync_mock),
+        patch("backend.app.routers.library.get_library_overview_from_mirror", new=empty),
+        patch("backend.app.routers.library.qb_client.get_queue_with_status", new=qb_mock),
+        patch("backend.app.routers.library.check_vault_unlocked", return_value=False),
+    ):
+        res = await get_library_overview(refresh=True, session={})
+    sync_mock.assert_awaited_once()
+    qb_mock.assert_awaited_once_with(filter_status="all", force_refresh=True)
+    assert res["qbit_stale"] is False
+    assert [m["id"] for m in res["movies"]] == ["qb:abc123def456"]
+    assert res["adult"] == []
+
+    # Simulate qBittorrent timeout -> keeps last-good snapshot and marks qbit_stale=True
+    remember_qbit_torrents(fake_torrents)
+    assert len(get_last_good_qbit_torrents()) == 2
     with (
         patch("backend.app.routers.library.get_library_overview_from_mirror", new=empty),
-        patch("backend.app.routers.library.qb_client.get_queue", new=AsyncMock(return_value=fake_torrents)),
+        patch("backend.app.routers.library.qb_client.get_queue_with_status", new=AsyncMock(return_value=(False, []))),
+        patch("backend.app.routers.library.check_vault_unlocked", return_value=False),
     ):
-        with patch("backend.app.routers.library.check_vault_unlocked", return_value=False):
-            locked = await get_library_overview(session={})
-        assert locked["total_movies"] == 1
-        assert locked["movies"][0]["id"] == "qb:abc123def456"
-        assert locked["total_adult"] == 0
-        assert locked["adult"] == []
-
-        with patch("backend.app.routers.library.check_vault_unlocked", return_value=True):
-            unlocked = await get_library_overview(session={})
-        assert unlocked["total_movies"] == 1
-        assert unlocked["total_adult"] == 1
-        assert unlocked["adult"][0]["id"] == "qb:deadbeef0001"
+        stale = await get_library_overview(refresh=False, session={})
+    assert stale["qbit_stale"] is True
+    assert [m["id"] for m in stale["movies"]] == ["qb:abc123def456"]
+    assert stale["adult"] == []
+    reset_last_good_qbit_torrents()
 
 
 @pytest.mark.asyncio
 async def test_attach_adult_preview_tokens_vault_gated():
-    """attach_adult_preview_tokens returns untouched overview when locked and mints token when unlocked."""
-    import json
-    from unittest.mock import MagicMock
-
-    from backend.app.services.library_mirror import attach_adult_preview_tokens
-
     overview = {
         "movies": [],
         "shows": [],
@@ -171,7 +182,6 @@ async def test_attach_adult_preview_tokens_vault_gated():
     fake_conn.execute.return_value = fake_result
     fake_ctx = AsyncMock()
     fake_ctx.__aenter__.return_value = fake_conn
-
     fake_engine = MagicMock()
     fake_engine.connect.return_value = fake_ctx
     expected_tok = "minted-preview-value"

@@ -541,15 +541,17 @@ class QBittorrentClient:
         )
         return ok
 
-    async def get_queue(self, filter_status: str = "all", force_refresh: bool = False) -> list[QBitTorrentInfo]:
-        """Returns active torrent queue items (micro-cached 2s)."""
+    async def get_queue_with_status(
+        self, filter_status: str = "all", force_refresh: bool = False
+    ) -> tuple[bool, list[QBitTorrentInfo]]:
+        """Return (ok, torrents) so callers can distinguish an empty queue from a timeout/error."""
         from backend.app.services.cache import queue_cache
 
         cache_key = f"qb_queue:{filter_status}"
         if not force_refresh:
             cached = queue_cache.get(cache_key)
             if isinstance(cached, list):
-                return cast(list[QBitTorrentInfo], cached)
+                return True, cast(list[QBitTorrentInfo], cached)
 
         client = get_telemetry_client()
         for attempt in range(2):
@@ -568,10 +570,15 @@ class QBittorrentClient:
                     data = res.json()
                     if isinstance(data, list):
                         queue_cache.set(cache_key, data)
-                        return cast(list[QBitTorrentInfo], data)
+                        return True, cast(list[QBitTorrentInfo], data)
             except Exception:
                 break
-        return []
+        return False, []
+
+    async def get_queue(self, filter_status: str = "all", force_refresh: bool = False) -> list[QBitTorrentInfo]:
+        """Returns active torrent queue items (micro-cached 2s)."""
+        _ok, items = await self.get_queue_with_status(filter_status=filter_status, force_refresh=force_refresh)
+        return items
 
     async def _get_json(self, path: str, params: dict[str, str], request_timeout: float = 3.0) -> Any:
         """GET a qBittorrent API path, re-logging in once on 403. Returns parsed JSON or None."""

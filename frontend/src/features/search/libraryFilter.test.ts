@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   detectLibraryResolution,
   filterAndSortLibrary,
+  formatMissingStatusLabel,
   paginateLibrary,
   type TaggedLibraryItem,
 } from './libraryFilter';
@@ -111,5 +112,17 @@ describe('paginateLibrary', () => {
     expect(empty.startIndex).toBe(0);
     expect(empty.endIndex).toBe(0);
     expect(empty.totalPages).toBe(1);
+  });
+});
+
+describe('formatMissingStatusLabel', () => {
+  it('shows download percentage for partial qBittorrent items', () => {
+    expect(formatMissingStatusLabel({ id: 'qb:1', title: 'X', has_file: false, progress_pct: 45 })).toBe(
+      'Downloading 45%',
+    );
+    expect(formatMissingStatusLabel({ id: 'radarr:1', title: 'Y', has_file: false })).toBe('Not downloaded');
+    expect(formatMissingStatusLabel({ id: 'qb:2', title: 'Z', has_file: false, progress_pct: 0 })).toBe(
+      'Not downloaded',
+    );
   });
 });
