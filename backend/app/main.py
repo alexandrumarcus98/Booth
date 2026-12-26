@@ -33,6 +33,7 @@ from backend.app.routers import (
     stream,
     telemetry,
     vault,
+    vault_covers,
 )
 from backend.app.routers import (
     opensubtitles as opensubtitles_router,
@@ -216,6 +217,7 @@ app.include_router(auth.router)
 app.include_router(auth.verify_router)
 app.include_router(vault.router)
 app.include_router(adult_preview.router)
+app.include_router(vault_covers.router)
 app.include_router(search.suggest_router)
 app.include_router(search.router)
 app.include_router(grab.router)

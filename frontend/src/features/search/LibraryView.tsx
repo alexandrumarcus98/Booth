@@ -47,14 +47,20 @@ function LibraryListRow({
   onSearchReleases: (query: string, category: 'movies' | 'tv') => void;
 }) {
   const { item, playId, kind, source } = entry;
+  const [posterFailed, setPosterFailed] = useState(false);
+  useEffect(() => {
+    setPosterFailed(false);
+  }, [item.poster_url]);
+
   const missing = item.has_file === false;
   const searchTarget = missing ? resolveMissingSearchTarget(item, playId) : null;
+  const usePoster = Boolean(item.poster_url) && !posterFailed;
   const adultCover = useAdultCover(
     playId,
-    item.poster_url ? null : item.preview_token,
+    usePoster ? null : item.preview_token,
     vaultUnlocked,
   );
-  const coverUrl = item.poster_url || adultCover;
+  const coverUrl = usePoster ? item.poster_url : adultCover;
   const missingLabel = formatMissingStatusLabel(item);
   const resBadge = formatLibraryResolutionLabel(item);
   const canSubtitles = !playId.startsWith('whisparr:') && !playId.startsWith('qb:');
@@ -63,7 +69,13 @@ function LibraryListRow({
     <article className="bp-library-row">
       <div className="bp-library-row-thumb" aria-hidden="true">
         {coverUrl ? (
-          <img src={coverUrl} alt="" referrerPolicy="no-referrer" loading="lazy" />
+          <img
+            src={coverUrl}
+            alt=""
+            referrerPolicy="no-referrer"
+            loading="lazy"
+            onError={usePoster ? () => setPosterFailed(true) : undefined}
+          />
         ) : (
           <span>{item.title.trim().slice(0, 1).toUpperCase() || '·'}</span>
         )}
