@@ -33,7 +33,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-hook-form": "7.93.0",
-    "react-redux": "^9.3.1",
+    "react-redux": "^9.3.2",
     "three": "^0.187.0",
     "zod": "4.6.7"
   },
