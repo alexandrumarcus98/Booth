@@ -44,9 +44,13 @@ export default function LibraryView({ vaultUnlocked, onOpenPlayer, onPrefetchMan
 
   const items = useMemo(() => {
     // Ids are per-service (a movie and a show can share one), so keys are namespaced by shelf.
-    // The player gets the service-qualified id (radarr:12), which the backend resolves unambiguously.
+    // Direct qBittorrent items already carry `qb:<hash>`; *arr items get `<service>:<id>`.
     const tag = (rows: LibraryItem[], service: string): Tagged[] =>
-      rows.map((item) => ({ item, key: `${service}:${item.id}`, playId: `${service}:${item.id}` }));
+      rows.map((item) => {
+        const rawId = String(item.id);
+        const playId = rawId.startsWith('qb:') ? rawId : `${service}:${rawId}`;
+        return { item, key: playId, playId };
+      });
     let list: Tagged[] =
       filter === 'movies'
         ? tag(movies, 'radarr')
@@ -132,7 +136,7 @@ export default function LibraryView({ vaultUnlocked, onOpenPlayer, onPrefetchMan
                   void navigate({ to: '/search', search: { q, cat } });
                 }}
               />
-              {!id.startsWith('whisparr:') && (
+              {!id.startsWith('whisparr:') && !id.startsWith('qb:') && (
                 <LibrarySubtitles
                   itemId={id}
                   title={item.title}
