@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { PlayIcon, SearchIcon } from '@/components/ui';
 import type { LibraryItem } from '@/types/api';
 import { formatLibraryResolutionLabel, formatMissingStatusLabel } from './libraryFilter';
@@ -24,15 +25,21 @@ export default function LibraryTile({
   onPrefetchManifest,
   onSearchReleases,
 }: LibraryTileProps) {
+  const [posterFailed, setPosterFailed] = useState(false);
+  useEffect(() => {
+    setPosterFailed(false);
+  }, [item.poster_url]);
+
   const missing = item.has_file === false;
   const searchTarget = missing && onSearchReleases ? resolveMissingSearchTarget(item, playId) : null;
   const isDisabled = missing && !searchTarget;
+  const usePoster = Boolean(item.poster_url) && !posterFailed;
   const adultCover = useAdultCover(
     playId,
-    item.poster_url ? null : item.preview_token,
+    usePoster ? null : item.preview_token,
     vaultUnlocked,
   );
-  const coverUrl = item.poster_url || adultCover;
+  const coverUrl = usePoster ? item.poster_url : adultCover;
   const missingLabel = formatMissingStatusLabel(item);
   const resBadge = formatLibraryResolutionLabel(item);
   const isQb = source === 'qb' || playId.startsWith('qb:');
@@ -58,7 +65,13 @@ export default function LibraryTile({
     >
       <div className="ws-tile-art">
         {coverUrl ? (
-          <img src={coverUrl} alt={item.title} referrerPolicy="no-referrer" loading="lazy" />
+          <img
+            src={coverUrl}
+            alt={item.title}
+            referrerPolicy="no-referrer"
+            loading="lazy"
+            onError={usePoster ? () => setPosterFailed(true) : undefined}
+          />
         ) : (
           <span className="ws-tile-fallback" aria-hidden="true">
             {item.title.trim().slice(0, 1).toUpperCase() || '·'}

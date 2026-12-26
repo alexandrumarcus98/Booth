@@ -363,6 +363,67 @@ class ArrClient:
             logger.debug("%s episodefile lookup %s failed: %s", self.name, external_id, exc)
         return await self._fetch_series_episode_file_path(client, external_id)
 
+    async def fetch_whisparr_cover(self, external_id: int) -> tuple[bytes, str] | None:
+        """Fetch an item's local MediaCover artwork from Whisparr only (never remoteUrl)."""
+        if self.name.lower() != "whisparr" or not self.api_key or not self.base_url or external_id < 1:
+            return None
+        from backend.app.services.adult_preview import MAX_PREVIEW_IMAGE_BYTES, sniff_image_mime
+
+        client = get_search_client()
+        item_data: dict[str, Any] | None = None
+        for endpoint in (f"/api/v3/movie/{external_id}", f"/api/v3/series/{external_id}"):
+            try:
+                res = await client.get(
+                    self._url(endpoint),
+                    headers=self._get_headers(),
+                    timeout=4.0,
+                    follow_redirects=False,
+                )
+                if res.status_code == 200:
+                    parsed = res.json()
+                    if isinstance(parsed, dict):
+                        item_data = parsed
+                    break
+                if res.status_code != 404:
+                    break
+            except Exception as exc:
+                logger.debug("%s cover metadata lookup %s failed: %s", self.name, external_id, exc)
+                return None
+
+        if not item_data:
+            return None
+
+        local_path = _extract_local_media_cover_path(item_data.get("images"))
+        if not local_path:
+            return None
+
+        try:
+            async with client.stream(
+                "GET",
+                self._url(local_path),
+                headers=self._get_headers(),
+                timeout=5.0,
+                follow_redirects=False,
+            ) as img_res:
+                if img_res.status_code != 200:
+                    return None
+                chunks: list[bytes] = []
+                total = 0
+                async for chunk in img_res.aiter_bytes():
+                    total += len(chunk)
+                    if total > MAX_PREVIEW_IMAGE_BYTES:
+                        return None
+                    chunks.append(chunk)
+                data = b"".join(chunks)
+        except Exception as exc:
+            logger.debug("%s cover image fetch %s failed: %s", self.name, external_id, exc)
+            return None
+
+        mime = sniff_image_mime(data)
+        if not mime:
+            return None
+        return data, mime
+
     async def get_library_titles(self) -> list[dict[str, Any]]:
         """Returns existing library items (title, year, id, hasFile)."""
         _, items = await self.fetch_library_titles_with_status()
@@ -620,6 +681,34 @@ class ArrClient:
         if not accepted:
             logger.warning("%s release/push not accepted: %s", self.name, push_reason)
         return accepted, push_reason
+
+
+def _extract_local_media_cover_path(images: Any) -> str | None:
+    """Return a safe relative MediaCover path from *arr `images`, never `remoteUrl`."""
+    if not isinstance(images, list):
+        return None
+    ordered: list[dict[str, Any]] = []
+    for preferred in ("poster", "fanart", "banner"):
+        for img in images:
+            if isinstance(img, dict) and str(img.get("coverType") or "").lower() == preferred:
+                ordered.append(img)
+    for img in images:
+        if isinstance(img, dict) and img not in ordered:
+            ordered.append(img)
+
+    for img in ordered:
+        raw_url = str(img.get("url") or "").strip()
+        if not raw_url:
+            continue
+        # Reject absolute URLs, protocol-relative URLs, backslashes, or traversal segments.
+        if not raw_url.startswith("/") or raw_url.startswith("//"):
+            continue
+        if "\\" in raw_url or ".." in raw_url.split("?", 1)[0].split("/"):
+            continue
+        if raw_url.lower().startswith(("/http:", "/https:")):
+            continue
+        return raw_url
+    return None
 
 
 radarr_client = ArrClient("Radarr", settings_prefix="RADARR")

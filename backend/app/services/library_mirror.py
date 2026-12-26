@@ -419,6 +419,8 @@ async def get_library_overview_from_mirror(
         elif svc == "sonarr":
             shows.append(item)
         elif svc == "whisparr" and vault_unlocked:
+            # Emit only the internal Vault-gated proxy route (never external/remoteUrl).
+            item["poster_url"] = poster_url or f"/api/vault/x/cover/whisparr:{ext_id}"
             adult.append(item)
 
     return {
@@ -725,7 +727,11 @@ async def attach_adult_preview_tokens(
     sub = str(session.get("sub") or "")
     vault_exp = int(session.get("vault_exp", 0) or 0)
     for item in adult_items:
-        if item.get("poster_url") or item.get("preview_token"):
+        existing_poster = str(item.get("poster_url") or "")
+        # Allow attaching a release_cache fallback token when poster_url is only the Whisparr proxy probe.
+        if existing_poster and not existing_poster.startswith("/api/vault/x/cover/whisparr:"):
+            continue
+        if item.get("preview_token"):
             continue
         item_key = _compact(item.get("clean_title") or item.get("title"))
         if not item_key:
