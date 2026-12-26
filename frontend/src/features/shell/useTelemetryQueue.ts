@@ -153,6 +153,14 @@ export function useTelemetryQueue({
           muuviesApi.util.updateQueryData('getMaintenanceStatus', arg, clearMaintenanceDraft),
         );
       }
+      for (const flag of [true, false] as const) {
+        dispatch(
+          muuviesApi.util.updateQueryData('getLibrary', flag, (draft) => {
+            draft.adult = [];
+            draft.total_adult = 0;
+          }),
+        );
+      }
       for (const limit of [25, undefined] as const) {
         dispatch(muuviesApi.util.updateQueryData('getGrabHistory', limit, () => []));
       }
@@ -174,6 +182,7 @@ export function useTelemetryQueue({
         'Queue',
         'Search',
         'Activity',
+        'Library',
       ]),
     );
   }, [dispatch, vaultUnlocked, onVaultLocked]);

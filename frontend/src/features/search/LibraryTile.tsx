@@ -1,10 +1,14 @@
 import { PlayIcon, SearchIcon } from '@/components/ui';
 import type { LibraryItem } from '@/types/api';
+import { formatLibraryResolutionLabel } from './libraryFilter';
 import { resolveMissingSearchTarget } from './libraryTile';
+import { useAdultCover } from './useAdultCover';
 
 interface LibraryTileProps {
   item: LibraryItem;
   playId: string;
+  vaultUnlocked?: boolean;
+  source?: 'arr' | 'qb';
   onOpenPlayer: (itemId: string, title: string) => void;
   onPrefetchManifest: (itemId: string) => void;
   onSearchReleases?: (query: string, category: 'movies' | 'tv') => void;
@@ -14,6 +18,8 @@ interface LibraryTileProps {
 export default function LibraryTile({
   item,
   playId,
+  vaultUnlocked = false,
+  source,
   onOpenPlayer,
   onPrefetchManifest,
   onSearchReleases,
@@ -21,7 +27,11 @@ export default function LibraryTile({
   const missing = item.has_file === false;
   const searchTarget = missing && onSearchReleases ? resolveMissingSearchTarget(item, playId) : null;
   const isDisabled = missing && !searchTarget;
-  const meta = [item.year, item.resolution, item.type].filter(Boolean).join(' · ');
+  const adultCover = useAdultCover(item.poster_url ? null : item.preview_token, vaultUnlocked);
+  const coverUrl = item.poster_url || adultCover;
+  const resBadge = formatLibraryResolutionLabel(item);
+  const isQb = source === 'qb' || playId.startsWith('qb:');
+  const meta = [item.year ? String(item.year) : '', item.type].filter(Boolean).join(' · ');
 
   return (
     <button
@@ -42,11 +52,17 @@ export default function LibraryTile({
       }}
     >
       <div className="ws-tile-art">
-        {item.poster_url ? (
-          <img src={item.poster_url} alt={item.title} referrerPolicy="no-referrer" loading="lazy" />
+        {coverUrl ? (
+          <img src={coverUrl} alt={item.title} referrerPolicy="no-referrer" loading="lazy" />
         ) : (
           <span className="ws-tile-fallback" aria-hidden="true">
-            {item.title.trim().slice(0, 1) || '·'}
+            {item.title.trim().slice(0, 1).toUpperCase() || '·'}
+          </span>
+        )}
+        {(resBadge || isQb) && (
+          <span className="ws-tile-badges" aria-hidden="true">
+            {resBadge && <span className="ws-tile-badge">{resBadge}</span>}
+            {isQb && <span className="ws-tile-badge ws-tile-badge--qb">qBit</span>}
           </span>
         )}
         {!missing && (

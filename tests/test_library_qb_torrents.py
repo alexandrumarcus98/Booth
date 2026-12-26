@@ -143,3 +143,48 @@ async def test_library_endpoint_merges_qbit_torrents():
         assert unlocked["total_movies"] == 1
         assert unlocked["total_adult"] == 1
         assert unlocked["adult"][0]["id"] == "qb:deadbeef0001"
+
+
+@pytest.mark.asyncio
+async def test_attach_adult_preview_tokens_vault_gated():
+    """attach_adult_preview_tokens returns untouched overview when locked and mints token when unlocked."""
+    import json
+    from unittest.mock import MagicMock
+
+    from backend.app.services.library_mirror import attach_adult_preview_tokens
+
+    overview = {
+        "movies": [],
+        "shows": [],
+        "adult": [{"id": "qb:abc", "title": "Studio Sample Scene 2025", "clean_title": "studiosamplescene2025"}],
+        "total_movies": 0,
+        "total_shows": 0,
+        "total_adult": 1,
+    }
+    locked = await attach_adult_preview_tokens(overview, session={"sub": "u1"}, vault_unlocked=False)
+    assert "preview_token" not in locked["adult"][0]
+
+    fake_payload = json.dumps({"info_url": "https://pornolab.net/forum/viewtopic.php?t=12345"})
+    fake_result = MagicMock()
+    fake_result.fetchall.return_value = [("studio sample scene 2025", "PornoLab", fake_payload)]
+    fake_conn = AsyncMock()
+    fake_conn.execute.return_value = fake_result
+    fake_ctx = AsyncMock()
+    fake_ctx.__aenter__.return_value = fake_conn
+
+    fake_engine = MagicMock()
+    fake_engine.connect.return_value = fake_ctx
+    expected_tok = "minted-preview-value"
+    with (
+        patch("backend.app.services.library_mirror.engine", fake_engine),
+        patch("backend.app.services.library_mirror.resolve_effective_preview_indexer", return_value="pornolab"),
+        patch("backend.app.services.library_mirror.is_allowed_page_url", return_value=True),
+        patch("backend.app.services.streaming.create_preview_token", return_value=expected_tok) as mint_mock,
+    ):
+        unlocked = await attach_adult_preview_tokens(
+            overview,
+            session={"sub": "u1", "vault_exp": 9999999999},
+            vault_unlocked=True,
+        )
+    assert unlocked["adult"][0]["preview_token"] == expected_tok
+    mint_mock.assert_called_once()
