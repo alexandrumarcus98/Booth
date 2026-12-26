@@ -4127,8 +4127,22 @@
     },
     "/api/library": {
       "get": {
-        "description": "Serve *arr library inventory merged with direct qBittorrent adult/movie torrents.",
+        "description": "Serve *arr library inventory merged with direct qBittorrent adult/movie/TV torrents.",
         "operationId": "get_library_overview",
+        "parameters": [
+          {
+            "description": "Force a live *arr mirror sync and qBittorrent refresh.",
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Force a live *arr mirror sync and qBittorrent refresh.",
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -4139,6 +4153,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Get Library Overview",

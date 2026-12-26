@@ -1,6 +1,6 @@
 import { PlayIcon, SearchIcon } from '@/components/ui';
 import type { LibraryItem } from '@/types/api';
-import { formatLibraryResolutionLabel } from './libraryFilter';
+import { formatLibraryResolutionLabel, formatMissingStatusLabel } from './libraryFilter';
 import { resolveMissingSearchTarget } from './libraryTile';
 import { useAdultCover } from './useAdultCover';
 
@@ -27,8 +27,13 @@ export default function LibraryTile({
   const missing = item.has_file === false;
   const searchTarget = missing && onSearchReleases ? resolveMissingSearchTarget(item, playId) : null;
   const isDisabled = missing && !searchTarget;
-  const adultCover = useAdultCover(item.poster_url ? null : item.preview_token, vaultUnlocked);
+  const adultCover = useAdultCover(
+    playId,
+    item.poster_url ? null : item.preview_token,
+    vaultUnlocked,
+  );
   const coverUrl = item.poster_url || adultCover;
+  const missingLabel = formatMissingStatusLabel(item);
   const resBadge = formatLibraryResolutionLabel(item);
   const isQb = source === 'qb' || playId.startsWith('qb:');
   const meta = [item.year ? String(item.year) : '', item.type].filter(Boolean).join(' · ');
@@ -81,7 +86,7 @@ export default function LibraryTile({
         {meta && <p className="ws-tile-meta">{meta}</p>}
         {missing && (
           <p className="ws-tile-missing">
-            {searchTarget ? 'Not downloaded · Search' : 'Not downloaded'}
+            {searchTarget ? `${missingLabel} · Search` : missingLabel}
           </p>
         )}
       </div>

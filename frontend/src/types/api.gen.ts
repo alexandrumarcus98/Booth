@@ -426,7 +426,7 @@ export interface paths {
         };
         /**
          * Get Library Overview
-         * @description Serve *arr library inventory merged with direct qBittorrent adult/movie torrents.
+         * @description Serve *arr library inventory merged with direct qBittorrent adult/movie/TV torrents.
          */
         get: operations["get_library_overview"];
         put?: never;
@@ -3142,7 +3142,10 @@ export interface operations {
     };
     get_library_overview: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Force a live *arr mirror sync and qBittorrent refresh. */
+                refresh?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3156,6 +3159,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LibraryOverviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

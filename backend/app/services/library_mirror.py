@@ -431,48 +431,134 @@ async def get_library_overview_from_mirror(
     }
 
 
+_LAST_GOOD_QBIT_TORRENTS: list[dict[str, Any]] | None = None
+
+_RELEASE_CUT_RE = re.compile(
+    r"\b(?:2160p|1080p|720p|480p|360p|4k|uhd|fhd|bluray|blu-ray|brrip|bdrip|web-?dl|webrip|hdtv|remux|hdr10\+?|hdr|dv|dovi|x264|x265|h\.?264|h\.?265|hevc|av1|aac|ac3|eac3|dts|truehd|atmos|flac|proper|repack|extended|unrated|directors\.?cut|imax|nf|amzn|dsnp|hmax|atvp|xxx|vr180|180x180|sbs)\b",
+    re.IGNORECASE,
+)
+_TV_EPISODE_RE = re.compile(
+    r"\b(?:s\d{1,2}\s*e\d{1,2}|\d{1,2}x\d{2}|season\s*\d{1,2}|complete\s*series)\b", re.IGNORECASE
+)
+_NON_MEDIA_CAT_RE = re.compile(
+    r"\b(?:game|games|music|audio|ebook|book|books|software|apps?|iso|rom|roms)\b", re.IGNORECASE
+)
+_TV_CAT_RE = re.compile(r"\b(?:tv|show|shows|series|anime)\b", re.IGNORECASE)
+_TRAILING_YEAR_RE = re.compile(r"[\s(\[]+(19\d{2}|20\d{2})[\s)\]]*$")
+
+
+def _clean_torrent_display_title(raw_name: str, strip_year: bool = True) -> str:
+    """Turn a dot/underscore release name into a readable title without technical junk."""
+    cleaned = re.sub(r"\[[^\]]*\]", " ", str(raw_name or ""))
+    cleaned = re.sub(r"[._]+", " ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" -")
+    cut_match = _RELEASE_CUT_RE.search(cleaned)
+    if cut_match and cut_match.start() >= 2:
+        cleaned = cleaned[: cut_match.start()].strip(" -([")
+    tv_match = _TV_EPISODE_RE.search(cleaned)
+    if tv_match and tv_match.start() >= 2:
+        cleaned = cleaned[: tv_match.start()].strip(" -([")
+    if strip_year:
+        cleaned = _TRAILING_YEAR_RE.sub("", cleaned).strip(" -([")
+    cleaned = re.sub(r"\(\s*\)|\[\s*\]", "", cleaned).strip(" -")
+    return cleaned or str(raw_name or "").strip()
+
+
+def _base_match_key(title: Any) -> str:
+    """Compact alphanumeric base title used for exact title+year matching (never substring)."""
+    return re.sub(r"[^a-z0-9]+", "", str(title or "").lower())
+
+
+def remember_qbit_torrents(torrents: Sequence[Any]) -> None:
+    """Store the latest successful qBittorrent snapshot for stale-fallback reads."""
+    global _LAST_GOOD_QBIT_TORRENTS
+    _LAST_GOOD_QBIT_TORRENTS = [dict(t) for t in torrents if isinstance(t, dict)]
+
+
+def get_last_good_qbit_torrents() -> list[dict[str, Any]]:
+    """Return the last successful qBittorrent snapshot (or empty list if never fetched)."""
+    return list(_LAST_GOOD_QBIT_TORRENTS) if _LAST_GOOD_QBIT_TORRENTS else []
+
+
+def reset_last_good_qbit_torrents() -> None:
+    """Reset the cached qBittorrent snapshot (useful in tests)."""
+    global _LAST_GOOD_QBIT_TORRENTS
+    _LAST_GOOD_QBIT_TORRENTS = None
+
+
+def _years_compatible(year_a: Any, year_b: Any) -> bool:
+    ya = int(year_a or 0) if str(year_a or "").isdigit() else 0
+    yb = int(year_b or 0) if str(year_b or "").isdigit() else 0
+    if ya and yb:
+        return ya == yb
+    return True
+
+
+def _find_matching_entry(bucket: list[dict[str, Any]], key: str, year: int | None) -> int | None:
+    """Find an exact normalized title + compatible-year match inside a shelf."""
+    if not key:
+        return None
+    for idx, entry in enumerate(bucket):
+        entry_title_key = _base_match_key(_clean_torrent_display_title(str(entry.get("title") or "")))
+        entry_raw_key = _base_match_key(entry.get("title"))
+        entry_clean_key = _base_match_key(entry.get("clean_title"))
+        if key in {entry_title_key, entry_raw_key, entry_clean_key} and _years_compatible(entry.get("year"), year):
+            return idx
+    return None
+
+
 def merge_qbit_torrents_into_library(
     overview: dict[str, Any],
     torrents: Sequence[Any],
     vault_unlocked: bool = False,
+    *,
+    qbit_stale: bool = False,
 ) -> dict[str, Any]:
-    """Append direct qBittorrent adult and movie torrents not tracked by *arr into the library overview.
+    """Merge direct qBittorrent torrents (adult, movie, TV, and uncategorised) into the library.
 
-    Enforces strict Adult Vault isolation: torrents matching `is_adult_torrent` are never
-    returned when `vault_unlocked` is False. Items use `id = "qb:<hash>"` so the player
-    streams them through the existing qBittorrent resolver.
+    - Matches on exact normalized base title + compatible year (never substring `in`),
+      so `Avatar` never hides `Avatar: The Way of Water`.
+    - When an *arr entry is missing (`has_file: False`) and a direct `qb:` copy is
+      finished (`has_file: True`), prefers the finished playable copy while keeping
+      any existing *arr `poster_url`.
+    - Enforces strict Adult Vault isolation: torrents matching `is_adult_torrent`
+      are never returned when `vault_unlocked` is False.
     """
-    movies: list[dict[str, Any]] = list(overview.get("movies") or [])
-    shows: list[dict[str, Any]] = list(overview.get("shows") or [])
-    adult: list[dict[str, Any]] = list(overview.get("adult") or []) if vault_unlocked else []
+    movies: list[dict[str, Any]] = [dict(e) for e in (overview.get("movies") or [])]
+    shows: list[dict[str, Any]] = [dict(e) for e in (overview.get("shows") or [])]
+    adult: list[dict[str, Any]] = [dict(e) for e in (overview.get("adult") or [])] if vault_unlocked else []
 
-    def _compact(value: Any) -> str:
-        return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
+    seen_ids: set[str] = {
+        str(entry["id"]).lower() for bucket in (movies, shows, adult) for entry in bucket if entry.get("id")
+    }
 
-    existing_keys: set[str] = set()
-    for bucket in (movies, shows, adult):
-        for entry in bucket:
-            if entry.get("id"):
-                existing_keys.add(str(entry["id"]).lower())
-            title_key = _compact(entry.get("title"))
-            if title_key:
-                existing_keys.add(title_key)
-            clean_key = _compact(entry.get("clean_title"))
-            if clean_key:
-                existing_keys.add(clean_key)
-
-    existing_adult_list = [_compact(e.get("title")) for e in adult if _compact(e.get("title"))]
-    existing_movie_list = [_compact(e.get("title")) for e in movies if _compact(e.get("title"))]
+    def _upsert(bucket: list[dict[str, Any]], candidate: dict[str, Any], match_key: str, year: int | None) -> None:
+        item_id = str(candidate["id"]).lower()
+        match_idx = _find_matching_entry(bucket, match_key, year)
+        if match_idx is None:
+            bucket.append(candidate)
+            seen_ids.add(item_id)
+            return
+        existing = bucket[match_idx]
+        existing_has_file = bool(existing.get("has_file"))
+        cand_has_file = bool(candidate.get("has_file"))
+        # Prefer the finished copy when the *arr entry has no file on disk yet.
+        if not existing_has_file and cand_has_file:
+            merged_entry = dict(candidate)
+            if existing.get("poster_url"):
+                merged_entry["poster_url"] = existing["poster_url"]
+            bucket[match_idx] = merged_entry
+            seen_ids.add(item_id)
 
     for raw in torrents:
         if not isinstance(raw, dict):
             continue
         t_hash = str(raw.get("hash") or "").strip().lower()
-        name = str(raw.get("name") or "").strip()
-        if not t_hash or not name:
+        raw_name = str(raw.get("name") or "").strip()
+        if not t_hash or not raw_name:
             continue
         item_id = f"qb:{t_hash}"
-        if item_id in existing_keys:
+        if item_id in seen_ids:
             continue
 
         is_adult = is_adult_torrent(raw)
@@ -480,48 +566,76 @@ def merge_qbit_torrents_into_library(
             continue
 
         cat = str(raw.get("category") or "").strip().lower()
-        name_compact = _compact(name)
-        year, res = _extract_year_and_res(name)
+        if not is_adult and cat and _NON_MEDIA_CAT_RE.search(cat):
+            continue
+
+        year, res = _extract_year_and_res(raw_name)
+        display_title = _clean_torrent_display_title(raw_name)
+        match_key = _base_match_key(display_title)
         try:
             progress = float(raw.get("progress") or 0.0)
         except TypeError, ValueError:
             progress = 0.0
+        progress = max(0.0, min(1.0, progress))
         has_file = progress >= 0.999
+        progress_pct = 100 if has_file else round(progress * 100)
 
+        is_tv = not is_adult and (bool(_TV_CAT_RE.search(cat)) or bool(_TV_EPISODE_RE.search(raw_name)))
         if is_adult:
-            if any(len(k) >= 6 and k in name_compact for k in existing_adult_list):
-                continue
-            adult.append(
+            _upsert(
+                adult,
                 {
                     "id": item_id,
-                    "title": name,
-                    "clean_title": name_compact,
+                    "title": display_title,
+                    "clean_title": match_key,
                     "year": year or 0,
                     "type": "adult",
                     "resolution": res,
                     "has_file": has_file,
+                    "progress_pct": progress_pct,
                     "monitored": False,
                     "poster_url": None,
-                }
+                },
+                match_key,
+                year,
             )
-            existing_keys.add(item_id)
-        elif "movie" in cat:
-            if any(len(k) >= 6 and k in name_compact for k in existing_movie_list):
-                continue
-            movies.append(
+        elif is_tv:
+            _upsert(
+                shows,
                 {
                     "id": item_id,
-                    "title": name,
-                    "clean_title": name_compact,
+                    "title": display_title,
+                    "clean_title": match_key,
+                    "year": year or 0,
+                    "type": "tv",
+                    "resolution": res,
+                    "has_file": has_file,
+                    "progress_pct": progress_pct,
+                    "monitored": False,
+                    "poster_url": None,
+                },
+                match_key,
+                year,
+            )
+        else:
+            # Movies category and uncategorised non-TV media torrents.
+            _upsert(
+                movies,
+                {
+                    "id": item_id,
+                    "title": display_title,
+                    "clean_title": match_key,
                     "year": year or 0,
                     "type": "movie",
                     "resolution": res,
                     "has_file": has_file,
+                    "progress_pct": progress_pct,
                     "monitored": False,
                     "poster_url": None,
-                }
+                },
+                match_key,
+                year,
             )
-            existing_keys.add(item_id)
 
     return {
         "movies": movies,
@@ -530,6 +644,7 @@ def merge_qbit_torrents_into_library(
         "total_movies": len(movies),
         "total_shows": len(shows),
         "total_adult": len(adult),
+        "qbit_stale": qbit_stale,
     }
 
 
