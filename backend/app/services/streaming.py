@@ -966,6 +966,14 @@ async def open_sftp_range_stream(
                 while remaining > 0:
                     chunk = await handle.read(min(size, remaining), pos)
                     if not chunk:
+                        if remaining > 0:
+                            logger.warning(
+                                "SFTP short read: sent %d/%d bytes (offset=%d, total=%d)",
+                                length - remaining,
+                                length,
+                                start,
+                                total_size,
+                            )
                         break
                     _sftp_pool.touch()
                     pos += len(chunk)
@@ -976,6 +984,13 @@ async def open_sftp_range_stream(
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
+                logger.warning(
+                    "SFTP read-ahead failed at offset=%d (%d/%d bytes sent): %s",
+                    pos,
+                    length - remaining,
+                    length,
+                    exc,
+                )
                 await queue.put(exc)
 
         broken = False
