@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useGetLibraryQuery } from '@/app/api';
 import { useStaggerIn } from '@/motion/useStaggerIn';
 import { apiFetch } from '@/lib/api';
 import { PlayIcon } from '@/components/ui';
@@ -6,7 +7,6 @@ import LibraryTile from './LibraryTile';
 import type {
   GrabHistoryItem,
   LibraryItem,
-  LibraryResponse,
   PlaybackProgressItem,
 } from '@/types/api';
 
@@ -42,64 +42,74 @@ export default function IdleLibraryView({
   onPrefetchManifest,
   onRunSearch,
 }: IdleLibraryViewProps) {
-  const [library, setLibrary] = useState<LibraryResponse | null>(null);
+  const {
+    data: library = null,
+    error: queryError,
+    isLoading: loading,
+  } = useGetLibraryQuery(vaultUnlocked);
   const [history, setHistory] = useState<GrabHistoryItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const error =
+    queryError && 'message' in queryError && typeof queryError.message === 'string'
+      ? queryError.message
+      : queryError
+        ? 'Failed to load library.'
+        : null;
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
-    setError(null);
     // Don't keep rows from the other vault state on screen while refetching.
     setHistory([]);
 
-    Promise.all([
-      apiFetch<LibraryResponse>('/api/library', { signal: controller.signal }),
-      apiFetch<GrabHistoryItem[] | { items?: GrabHistoryItem[]; history?: GrabHistoryItem[] }>(
-        '/api/grab/history?limit=5',
-        { signal: controller.signal },
-      ).catch(() => [] as GrabHistoryItem[]),
-    ])
-      .then(([libRes, histRes]) => {
+    apiFetch<GrabHistoryItem[] | { items?: GrabHistoryItem[]; history?: GrabHistoryItem[] }>(
+      '/api/grab/history?limit=5',
+      { signal: controller.signal },
+    )
+      .then((histRes) => {
         if (controller.signal.aborted) return;
-        setLibrary(libRes);
         const histList = Array.isArray(histRes)
           ? histRes
           : histRes.items || histRes.history || [];
         setHistory(histList.slice(0, 5));
       })
-      .catch((err) => {
-        if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : 'Failed to load library.');
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+      .catch(() => {
+        if (!controller.signal.aborted) setHistory([]);
       });
 
     return () => controller.abort();
   }, [vaultUnlocked]);
 
-  const continueWatching = playbackItems.filter((p) => !p.completed);
+  const continueWatching = playbackItems.filter(
+    (p) => !p.completed && (calcProgressPct(p) > 0 || p.position_seconds > 0),
+  );
 
   const posterById = useMemo(() => {
     const map = new Map<string, string>();
     if (!library) return map;
-    for (const group of [library.movies, library.shows, library.adult]) {
-      for (const item of group || []) {
+    const groups: Array<[string, LibraryItem[]]> = [
+      ['radarr', library.movies ?? []],
+      ['sonarr', library.shows ?? []],
+      ['whisparr', vaultUnlocked ? (library.adult ?? []) : []],
+    ];
+    for (const [svc, items] of groups) {
+      for (const item of items) {
         if (item.poster_url) {
-          map.set(String(item.id), item.poster_url);
+          const rawId = String(item.id);
+          const qualified = rawId.startsWith('qb:') ? rawId : `${svc}:${rawId}`;
+          map.set(qualified, item.poster_url);
+          if (!map.has(rawId)) {
+            map.set(rawId, item.poster_url);
+          }
         }
       }
     }
     return map;
-  }, [library]);
+  }, [library, vaultUnlocked]);
 
   // Shelves and cards rise in once their data arrives.
   const rootRef = useRef<HTMLElement | null>(null);
   useStaggerIn(rootRef, 'article', [library, playbackItems]);
 
-  const renderShelf = (title: string, items: LibraryItem[], total?: number) => {
+  const renderShelf = (title: string, service: string, items: LibraryItem[], total?: number) => {
     if (!items || items.length === 0) return null;
     return (
       <div className="ws-shelf">
@@ -109,12 +119,16 @@ export default function IdleLibraryView({
         </div>
         <div className="ws-media-grid ws-media-grid--poster">
           {items.map((item) => {
-            const idStr = String(item.id);
+            const rawId = String(item.id);
+            const isQb = rawId.startsWith('qb:');
+            const playId = isQb ? rawId : `${service}:${rawId}`;
             return (
-              <article key={idStr} className="ws-tile-card">
+              <article key={playId} className="ws-tile-card">
                 <LibraryTile
                   item={item}
-                  playId={idStr}
+                  playId={playId}
+                  source={isQb ? 'qb' : 'arr'}
+                  vaultUnlocked={vaultUnlocked}
                   onOpenPlayer={onOpenPlayer}
                   onPrefetchManifest={onPrefetchManifest}
                   onSearchReleases={(q) => onRunSearch(q)}
@@ -204,9 +218,9 @@ export default function IdleLibraryView({
 
       {library && (
         <>
-          {renderShelf('Movies', library.movies, library.total_movies)}
-          {renderShelf('TV Shows', library.shows, library.total_shows)}
-          {vaultUnlocked && renderShelf('Adult Vault', library.adult, library.total_adult)}
+          {renderShelf('Movies', 'radarr', library.movies, library.total_movies)}
+          {renderShelf('TV Shows', 'sonarr', library.shows, library.total_shows)}
+          {vaultUnlocked && renderShelf('Adult Vault', 'whisparr', library.adult, library.total_adult)}
         </>
       )}
 
