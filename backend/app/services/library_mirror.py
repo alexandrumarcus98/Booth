@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import json
 import logging
 import re
 import time
@@ -13,6 +14,12 @@ from typing import Any
 from sqlalchemy import bindparam, text
 
 from backend.app.database import engine
+from backend.app.services.adult_preview import (
+    is_allowed_image_url,
+    is_allowed_page_url,
+    resolve_effective_preview_indexer,
+    supports_poster_fallback,
+)
 from backend.app.services.arr_client import (
     radarr_client,
     sonarr_client,
@@ -524,6 +531,109 @@ def merge_qbit_torrents_into_library(
         "total_shows": len(shows),
         "total_adult": len(adult),
     }
+
+
+async def attach_adult_preview_tokens(
+    overview: dict[str, Any],
+    session: dict[str, Any],
+    vault_unlocked: bool,
+) -> dict[str, Any]:
+    """Mint Vault-scoped adult preview tokens by matching adult items against cached releases.
+
+    Never mints tokens when the vault is locked and never exposes raw external URLs.
+    """
+    if not vault_unlocked:
+        return overview
+    adult_items: list[dict[str, Any]] = list(overview.get("adult") or [])
+    if not adult_items:
+        return overview
+
+    def _compact(value: Any) -> str:
+        return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
+
+    try:
+        async with engine.connect() as conn:
+            res = await conn.execute(
+                text(
+                    """
+                    SELECT normalized_title, indexer, payload
+                    FROM release_cache
+                    WHERE is_adult = 1
+                    ORDER BY last_seen DESC
+                    LIMIT 2000
+                    """
+                )
+            )
+            cached_rows = res.fetchall()
+    except Exception as exc:
+        logger.debug("Adult library preview lookup skipped: %s", exc)
+        return overview
+
+    if not cached_rows:
+        return overview
+
+    by_compact: dict[str, dict[str, Any]] = {}
+    cached_list: list[tuple[str, dict[str, Any]]] = []
+    for norm_title, indexer, payload_raw in cached_rows:
+        try:
+            payload = json.loads(payload_raw) if isinstance(payload_raw, str) else {}
+        except TypeError, ValueError:
+            continue
+        if not isinstance(payload, dict):
+            continue
+        preview_indexer = resolve_effective_preview_indexer(
+            str(payload.get("preview_indexer") or indexer or payload.get("indexer") or "")
+        )
+        if preview_indexer is None:
+            continue
+        raw_info = str(payload.get("info_url") or "").strip()
+        raw_poster = str(payload.get("poster_url") or "").strip()
+        info_url = raw_info if (raw_info and is_allowed_page_url(raw_info, preview_indexer)) else None
+        poster_url = raw_poster if (raw_poster and is_allowed_image_url(raw_poster)) else None
+        if not info_url and not (poster_url and supports_poster_fallback(preview_indexer)):
+            continue
+        meta = {
+            "indexer": preview_indexer,
+            "info_url": info_url,
+            "poster_url": poster_url,
+        }
+        key = _compact(norm_title)
+        if key and key not in by_compact:
+            by_compact[key] = meta
+            cached_list.append((key, meta))
+
+    if not cached_list:
+        return overview
+
+    from backend.app.services.streaming import PREVIEW_TOKEN_TTL_SECONDS, create_preview_token
+
+    sub = str(session.get("sub") or "")
+    vault_exp = int(session.get("vault_exp", 0) or 0)
+    for item in adult_items:
+        if item.get("poster_url") or item.get("preview_token"):
+            continue
+        item_key = _compact(item.get("clean_title") or item.get("title"))
+        if not item_key:
+            continue
+        matched = by_compact.get(item_key)
+        if not matched and len(item_key) >= 8:
+            for cache_key, meta in cached_list:
+                if item_key in cache_key or (len(cache_key) >= 8 and cache_key in item_key):
+                    matched = meta
+                    break
+        if matched:
+            item["preview_token"] = create_preview_token(
+                {
+                    "indexer": matched["indexer"],
+                    "info_url": matched["info_url"],
+                    "poster_url": matched["poster_url"],
+                    "sub": sub,
+                },
+                vault_exp=vault_exp,
+                ttl_seconds=PREVIEW_TOKEN_TTL_SECONDS,
+                kind="adult-preview",
+            )
+    return overview
 
 
 _SUGGEST_YEAR_RE = re.compile(r"\b(19\d{2}|20\d{2})\b")

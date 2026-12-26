@@ -19,6 +19,7 @@ import type {
   AdminUserUpdateRequest,
   AiRankingInfo,
   GrabHistoryItem,
+  LibraryResponse,
   MaintenanceReport,
   PlaybackProgressItem,
   QueueTorrentItem,
@@ -83,7 +84,7 @@ export interface SearchMediaArgs {
 export const muuviesApi = createApi({
   reducerPath: 'muuviesApi',
   baseQuery: apiFetchBaseQuery,
-  tagTypes: ['Telemetry', 'Queue', 'Maintenance', 'Users', 'Playback', 'Manifest', 'Search', 'Activity'],
+  tagTypes: ['Telemetry', 'Queue', 'Maintenance', 'Users', 'Playback', 'Manifest', 'Search', 'Activity', 'Library'],
   endpoints: (builder) => ({
     getTelemetry: builder.query<TelemetryResponse, void>({
       query: () => ({ url: '/api/telemetry' }),
@@ -94,9 +95,14 @@ export const muuviesApi = createApi({
       transformResponse: (res: QueueTorrentItem[]) => (Array.isArray(res) ? res : []),
       providesTags: ['Queue'],
     }),
+    getLibrary: builder.query<LibraryResponse, boolean>({
+      query: () => ({ url: '/api/library' }),
+      keepUnusedDataFor: 120,
+      providesTags: ['Library'],
+    }),
     queueAction: builder.mutation<unknown, { hashes: string[]; action: 'pause' | 'resume' | 'delete'; delete_files?: boolean }>({
       query: (body) => ({ url: '/api/queue/action', method: 'POST', body }),
-      invalidatesTags: ['Queue', 'Telemetry', 'Activity'],
+      invalidatesTags: ['Queue', 'Telemetry', 'Activity', 'Library'],
     }),
     startStreamMode: builder.mutation<unknown, string>({
       query: (hash) => ({
@@ -107,11 +113,11 @@ export const muuviesApi = createApi({
     }),
     quickGrab: builder.mutation<{ info_hash?: string | null }, Record<string, unknown>>({
       query: (body) => ({ url: '/api/grab/quick', method: 'POST', body }),
-      invalidatesTags: ['Queue', 'Telemetry', 'Activity'],
+      invalidatesTags: ['Queue', 'Telemetry', 'Activity', 'Library'],
     }),
     arrGrab: builder.mutation<unknown, Record<string, unknown>>({
       query: (body) => ({ url: '/api/grab/arr', method: 'POST', body }),
-      invalidatesTags: ['Queue', 'Telemetry', 'Activity'],
+      invalidatesTags: ['Queue', 'Telemetry', 'Activity', 'Library'],
     }),
     getStreamManifest: builder.query<StreamManifestResponse, { itemId: string; title?: string }>({
       query: ({ itemId, title }) => ({
@@ -314,6 +320,7 @@ export const muuviesApi = createApi({
 export const {
   useGetTelemetryQuery,
   useGetQueueQuery,
+  useGetLibraryQuery,
   useQueueActionMutation,
   useStartStreamModeMutation,
   useQuickGrabMutation,

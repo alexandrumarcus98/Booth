@@ -81,6 +81,8 @@ export interface LibraryItem {
   type?: string;
   resolution?: string | null;
   poster_url?: string | null;
+  /** Short-lived Vault-scoped preview token for adult cover art (never present when locked). */
+  preview_token?: string | null;
   /** False when the *arr service has no file on disk for this title yet. */
   has_file?: boolean;
 }
