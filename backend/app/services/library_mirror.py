@@ -20,6 +20,7 @@ from backend.app.services.arr_client import (
 )
 from backend.app.services.search_scoring import _normalize_title
 from backend.app.services.tmdb import lookup_show_poster
+from backend.app.services.vault_rules import is_adult_torrent
 
 logger = logging.getLogger("muuvies.library_mirror")
 
@@ -412,6 +413,108 @@ async def get_library_overview_from_mirror(
             shows.append(item)
         elif svc == "whisparr" and vault_unlocked:
             adult.append(item)
+
+    return {
+        "movies": movies,
+        "shows": shows,
+        "adult": adult,
+        "total_movies": len(movies),
+        "total_shows": len(shows),
+        "total_adult": len(adult),
+    }
+
+
+def merge_qbit_torrents_into_library(
+    overview: dict[str, Any],
+    torrents: Sequence[Any],
+    vault_unlocked: bool = False,
+) -> dict[str, Any]:
+    """Append direct qBittorrent adult and movie torrents not tracked by *arr into the library overview.
+
+    Enforces strict Adult Vault isolation: torrents matching `is_adult_torrent` are never
+    returned when `vault_unlocked` is False. Items use `id = "qb:<hash>"` so the player
+    streams them through the existing qBittorrent resolver.
+    """
+    movies: list[dict[str, Any]] = list(overview.get("movies") or [])
+    shows: list[dict[str, Any]] = list(overview.get("shows") or [])
+    adult: list[dict[str, Any]] = list(overview.get("adult") or []) if vault_unlocked else []
+
+    def _compact(value: Any) -> str:
+        return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
+
+    existing_keys: set[str] = set()
+    for bucket in (movies, shows, adult):
+        for entry in bucket:
+            if entry.get("id"):
+                existing_keys.add(str(entry["id"]).lower())
+            title_key = _compact(entry.get("title"))
+            if title_key:
+                existing_keys.add(title_key)
+            clean_key = _compact(entry.get("clean_title"))
+            if clean_key:
+                existing_keys.add(clean_key)
+
+    existing_adult_list = [_compact(e.get("title")) for e in adult if _compact(e.get("title"))]
+    existing_movie_list = [_compact(e.get("title")) for e in movies if _compact(e.get("title"))]
+
+    for raw in torrents:
+        if not isinstance(raw, dict):
+            continue
+        t_hash = str(raw.get("hash") or "").strip().lower()
+        name = str(raw.get("name") or "").strip()
+        if not t_hash or not name:
+            continue
+        item_id = f"qb:{t_hash}"
+        if item_id in existing_keys:
+            continue
+
+        is_adult = is_adult_torrent(raw)
+        if is_adult and not vault_unlocked:
+            continue
+
+        cat = str(raw.get("category") or "").strip().lower()
+        name_compact = _compact(name)
+        year, res = _extract_year_and_res(name)
+        try:
+            progress = float(raw.get("progress") or 0.0)
+        except TypeError, ValueError:
+            progress = 0.0
+        has_file = progress >= 0.999
+
+        if is_adult:
+            if any(len(k) >= 6 and k in name_compact for k in existing_adult_list):
+                continue
+            adult.append(
+                {
+                    "id": item_id,
+                    "title": name,
+                    "clean_title": name_compact,
+                    "year": year or 0,
+                    "type": "adult",
+                    "resolution": res,
+                    "has_file": has_file,
+                    "monitored": False,
+                    "poster_url": None,
+                }
+            )
+            existing_keys.add(item_id)
+        elif "movie" in cat:
+            if any(len(k) >= 6 and k in name_compact for k in existing_movie_list):
+                continue
+            movies.append(
+                {
+                    "id": item_id,
+                    "title": name,
+                    "clean_title": name_compact,
+                    "year": year or 0,
+                    "type": "movie",
+                    "resolution": res,
+                    "has_file": has_file,
+                    "monitored": False,
+                    "poster_url": None,
+                }
+            )
+            existing_keys.add(item_id)
 
     return {
         "movies": movies,

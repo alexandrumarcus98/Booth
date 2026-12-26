@@ -4127,7 +4127,7 @@
     },
     "/api/library": {
       "get": {
-        "description": "Serve *arr library inventory from local SQLite mirror (<2ms).",
+        "description": "Serve *arr library inventory merged with direct qBittorrent adult/movie torrents.",
         "operationId": "get_library_overview",
         "responses": {
           "200": {

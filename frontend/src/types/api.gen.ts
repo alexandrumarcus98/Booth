@@ -426,7 +426,7 @@ export interface paths {
         };
         /**
          * Get Library Overview
-         * @description Serve *arr library inventory from local SQLite mirror (<2ms).
+         * @description Serve *arr library inventory merged with direct qBittorrent adult/movie torrents.
          */
         get: operations["get_library_overview"];
         put?: never;
