@@ -1135,7 +1135,7 @@ export interface paths {
         };
         /**
          * Get Vault Cover
-         * @description Proxy Whisparr local MediaCover artwork inside the unlocked Adult Vault only.
+         * @description Serve a saved cover inside the unlocked Adult Vault only. Never creates one.
          */
         get: operations["get_vault_cover"];
         put?: never;

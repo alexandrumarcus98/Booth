@@ -695,6 +695,11 @@ class _SFTPPool:
 _sftp_pool = _SFTPPool()
 
 
+def playback_active() -> bool:
+    """True while any seedbox byte-range stream is open (including a paused player)."""
+    return _sftp_pool._active_streams > 0
+
+
 async def close_sftp_pool() -> None:
     """Close cached SSH/SFTP streaming session during application shutdown."""
     await _sftp_handles.clear()

@@ -6191,7 +6191,7 @@
     },
     "/api/vault/x/cover/{item_id}": {
       "get": {
-        "description": "Proxy Whisparr local MediaCover artwork inside the unlocked Adult Vault only.",
+        "description": "Serve a saved cover inside the unlocked Adult Vault only. Never creates one.",
         "operationId": "get_vault_cover",
         "parameters": [
           {

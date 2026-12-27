@@ -1,18 +1,19 @@
-"""Adult Vault (/api/vault/x/cover/*) cover art proxy routes."""
+"""Adult Vault (/api/vault/x/cover/*) saved cover images."""
 
 from __future__ import annotations
 
+import asyncio
 import re
 
 from fastapi import Depends, HTTPException, Response, status
 
 from backend.app.routers._access import vault_router
 from backend.app.security import require_vault_unlocked
-from backend.app.services.arr_client import whisparr_client
+from backend.app.services.vault_covers import read_cover
 
 router = vault_router(prefix="/api/vault/x/cover", tags=["Adult Vault Covers"])
 
-_WHISPARR_ID_RE = re.compile(r"^whisparr:([1-9]\d{0,9})$")
+_COVER_ID_RE = re.compile(r"qb:([0-9a-f]{40})")
 
 _COVER_HEADERS = {
     "Cache-Control": "no-store, private",
@@ -27,15 +28,9 @@ async def get_vault_cover(
     item_id: str,
     _session: dict = Depends(require_vault_unlocked),
 ):
-    """Proxy Whisparr local MediaCover artwork inside the unlocked Adult Vault only."""
-    match = _WHISPARR_ID_RE.match(item_id.strip())
-    if not match:
+    """Serve a saved cover inside the unlocked Adult Vault only. Never creates one."""
+    match = _COVER_ID_RE.fullmatch(item_id)
+    data = await asyncio.to_thread(read_cover, match.group(1)) if match else None
+    if data is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
-
-    external_id = int(match.group(1))
-    result = await whisparr_client.fetch_whisparr_cover(external_id)
-    if result is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
-
-    data, mime = result
-    return Response(content=data, media_type=mime, headers=_COVER_HEADERS)
+    return Response(content=data, media_type="image/jpeg", headers=_COVER_HEADERS)

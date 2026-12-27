@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import Depends, Query
 
 from backend.app.routers._access import user_router
@@ -12,6 +14,7 @@ from backend.app.services.library_mirror import (
     sync_library_mirror,
 )
 from backend.app.services.qbittorrent import qb_client
+from backend.app.services.vault_covers import attach_vault_covers
 
 router = user_router(prefix="/api/library", tags=["Media Library"])
 
@@ -42,4 +45,5 @@ async def get_library_overview(
         vault_unlocked=vault_unlocked,
         qbit_stale=qbit_stale,
     )
+    merged = await asyncio.to_thread(attach_vault_covers, merged, vault_unlocked)
     return await attach_adult_preview_tokens(merged, session=session, vault_unlocked=vault_unlocked)
