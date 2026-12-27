@@ -7,6 +7,7 @@ from backend.app.schemas import LibraryOverviewResponse
 from backend.app.security import check_vault_unlocked, get_current_session
 from backend.app.services.library_mirror import (
     attach_adult_preview_tokens,
+    attach_direct_movie_posters,
     get_last_good_qbit_torrents,
     get_library_overview_from_mirror,
     merge_qbit_torrents_into_library,
@@ -45,5 +46,6 @@ async def get_library_overview(
         vault_unlocked=vault_unlocked,
         qbit_stale=qbit_stale,
     )
+    merged = await attach_direct_movie_posters(merged)
     merged = await asyncio.to_thread(attach_vault_covers, merged, vault_unlocked)
     return await attach_adult_preview_tokens(merged, session=session, vault_unlocked=vault_unlocked)

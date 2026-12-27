@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlalchemy import bindparam, text
 
+from backend.app.config import settings
 from backend.app.database import engine
 from backend.app.services.adult_preview import (
     is_allowed_image_url,
@@ -25,8 +26,14 @@ from backend.app.services.arr_client import (
     sonarr_client,
     whisparr_client,
 )
+from backend.app.services.qbittorrent import qb_client
 from backend.app.services.search_scoring import _normalize_title
-from backend.app.services.tmdb import lookup_show_poster
+from backend.app.services.tmdb import (
+    TmdbLookupError,
+    is_blocked_adult_query,
+    lookup_movie_poster,
+    lookup_show_poster,
+)
 from backend.app.services.vault_rules import is_adult_torrent
 
 logger = logging.getLogger("muuvies.library_mirror")
@@ -131,6 +138,20 @@ async def ensure_library_mirror_schema(force: bool = False) -> None:
         if "poster_url" not in cols:
             await conn.execute(text("ALTER TABLE library_items ADD COLUMN poster_url TEXT DEFAULT ''"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_library_items_service ON library_items (service)"))
+        # TMDB answers for movies downloaded without Radarr. An empty filename means "not found".
+        await conn.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS movie_posters (
+                    match_key TEXT NOT NULL,
+                    year INTEGER NOT NULL,
+                    filename TEXT NOT NULL DEFAULT '',
+                    checked_at REAL NOT NULL,
+                    PRIMARY KEY (match_key, year)
+                )
+                """
+            )
+        )
         await conn.execute(
             text(
                 """
@@ -648,6 +669,80 @@ def merge_qbit_torrents_into_library(
     }
 
 
+_MAX_MOVIE_POSTER_LOOKUPS = 20
+_MOVIE_POSTER_RETRY_SECONDS = 7 * 86400
+
+
+def _movie_poster_key(item: dict[str, Any]) -> tuple[str, int] | None:
+    """(match key, year) of a direct qBittorrent movie that still needs a poster, else None."""
+    key = _base_match_key(item.get("clean_title"))
+    year = int(item.get("year") or 0)
+    if item.get("poster_url") or not str(item.get("id") or "").startswith("qb:") or not key or not year:
+        return None
+    return key, year
+
+
+async def _known_movie_posters() -> dict[tuple[str, int], tuple[str, float]]:
+    await ensure_library_mirror_schema()
+    async with engine.connect() as conn:
+        rows = await conn.execute(text("SELECT match_key, year, filename, checked_at FROM movie_posters"))
+        return {(str(r[0]), int(r[1])): (str(r[2]), float(r[3])) for r in rows}
+
+
+async def attach_direct_movie_posters(overview: dict[str, Any]) -> dict[str, Any]:
+    """Add saved TMDB posters to direct qBittorrent movies. Reads SQLite only, never TMDB."""
+    wanted = [(item, key) for item in overview.get("movies") or [] if (key := _movie_poster_key(item))]
+    if not wanted:
+        return overview
+    known = await _known_movie_posters()
+    for item, key in wanted:
+        filename = known.get(key, ("", 0.0))[0]
+        if filename:
+            item["poster_url"] = f"/api/media/preview/img/{filename}?size=w342"
+    return overview
+
+
+async def refresh_direct_movie_posters(torrents: Sequence[Any]) -> None:
+    """Look up TMDB posters for direct qBittorrent movies, a few per run, and save the answers."""
+    if not (settings.TMDB_READ_ONLY_API_KEY or "").strip():
+        return
+    # Adult names must never reach TMDB, so check the raw release name and not just the cleaned title.
+    safe = [
+        t
+        for t in torrents
+        if isinstance(t, dict)
+        and not is_adult_torrent(t)
+        and not is_blocked_adult_query(str(t.get("name") or ""), str(t.get("category") or ""))
+    ]
+    movies = merge_qbit_torrents_into_library({}, safe)["movies"]
+    known = await _known_movie_posters()
+    now = time.time()
+    lookups = 0
+    for item in movies:
+        key = _movie_poster_key(item)
+        if key is None:
+            continue
+        saved = known.get(key)
+        if saved and (saved[0] or now - saved[1] < _MOVIE_POSTER_RETRY_SECONDS):
+            continue
+        if lookups >= _MAX_MOVIE_POSTER_LOOKUPS:
+            break
+        lookups += 1
+        try:
+            filename = await lookup_movie_poster(str(item["title"]), key[1])
+        except TmdbLookupError as exc:
+            logger.info("Movie poster lookups stopped until the next sync: %s", exc)
+            return
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT OR REPLACE INTO movie_posters (match_key, year, filename, checked_at) "
+                    "VALUES (:key, :year, :filename, :now)"
+                ),
+                {"key": key[0], "year": key[1], "filename": filename or "", "now": now},
+            )
+
+
 async def attach_adult_preview_tokens(
     overview: dict[str, Any],
     session: dict[str, Any],
@@ -1015,6 +1110,9 @@ async def _run_library_sync_step() -> None:
     counts = await sync_library_mirror()
     if counts:
         logger.info("Synced local SQLite FTS5 library mirror: %s", counts)
+    ok, torrents = await qb_client.get_queue_with_status(filter_status="all")
+    if ok:
+        await refresh_direct_movie_posters(torrents)
 
 
 async def run_library_sync_loop(interval_seconds: int = 600) -> None:
