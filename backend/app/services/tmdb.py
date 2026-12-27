@@ -61,6 +61,10 @@ class TmdbRateLimitError(Exception):
     """Per-session TMDB preview lookup rate limit exceeded."""
 
 
+class TmdbLookupError(Exception):
+    """TMDB could not answer, so the title is neither found nor known to be missing."""
+
+
 @dataclass(frozen=True)
 class ParsedMediaQuery:
     title: str
@@ -305,6 +309,7 @@ async def _search_tmdb(
     base_params: dict[str, str],
     *,
     include_year: bool = True,
+    raise_on_error: bool = False,
 ) -> list[dict[str, Any]]:
     client = get_search_client()
     sem = _get_tmdb_semaphore()
@@ -341,6 +346,8 @@ async def _search_tmdb(
         resp = await client.get(endpoint, headers=headers, params=params, timeout=5.0)
     if resp.status_code != 200:
         logger.debug("TMDB search HTTP %s for kind=%s", resp.status_code, parsed.kind)
+        if raise_on_error:
+            raise TmdbLookupError(f"TMDB search returned HTTP {resp.status_code}")
         return []
     data = resp.json()
     return data.get("results") or [] if isinstance(data, dict) else []
@@ -475,6 +482,53 @@ async def lookup_show_poster(title: str, year: int | None = None) -> str | None:
         return None
     best = _pick_best_tmdb_candidate(results, parsed)
     return _clean_tmdb_filename(best.get("poster_path")) if best else None
+
+
+def _release_year(item: dict[str, Any]) -> int:
+    raw = str(item.get("release_date") or "")[:4]
+    return int(raw) if raw.isdigit() else 0
+
+
+async def lookup_movie_poster(title: str, year: int) -> str | None:
+    """Return a TMDB poster filename for a movie, or None when TMDB has no confident match.
+
+    Needs the same normalised title and a release year within one year: a missing poster is
+    better than a wrong one. Raises TmdbLookupError when TMDB can't answer, so callers never
+    remember an outage as "not found".
+    """
+    key = (settings.TMDB_READ_ONLY_API_KEY or "").strip()
+    if not key:
+        raise TmdbLookupError("TMDB key is not configured")
+    clean = title.strip()
+    wanted = _normalize_match_str(clean)
+    if len(clean) < 2 or not wanted or not year or is_blocked_adult_query(clean, "movies"):
+        return None
+    parsed = ParsedMediaQuery(title=clean, year=year, kind="movie")
+    headers, base_params = _tmdb_auth(key)
+    for include_year in (True, False):
+        try:
+            results = await _search_tmdb(parsed, headers, base_params, include_year=include_year, raise_on_error=True)
+        except TmdbLookupError:
+            raise
+        except Exception as exc:
+            raise TmdbLookupError(type(exc).__name__) from exc
+        matches = [
+            item
+            for item in results
+            if isinstance(item, dict)
+            and not item.get("adult")
+            and _clean_tmdb_filename(item.get("poster_path"))
+            and wanted
+            in {
+                _normalize_match_str(str(item.get("title") or "")),
+                _normalize_match_str(str(item.get("original_title") or "")),
+            }
+            and abs(_release_year(item) - year) <= 1
+        ]
+        if matches:
+            best = max(matches, key=lambda i: (_release_year(i) == year, float(i.get("popularity") or 0.0)))
+            return _clean_tmdb_filename(best.get("poster_path"))
+    return None
 
 
 def is_valid_tmdb_filename(filename: str) -> bool:
