@@ -33,6 +33,7 @@ from backend.app.routers import (
     stream,
     telemetry,
     vault,
+    vault_covers,
 )
 from backend.app.routers import (
     opensubtitles as opensubtitles_router,
@@ -63,6 +64,7 @@ from backend.app.services.release_cache import seed_search_cache_from_release_ca
 from backend.app.services.retention import run_retention_loop
 from backend.app.services.streaming import close_sftp_pool
 from backend.app.services.subtitles import cancel_extractions
+from backend.app.services.vault_covers import run_cover_loop
 from backend.app.services.watchdog import run_watchdog_alert_loop
 
 
@@ -155,6 +157,7 @@ async def lifespan(app: FastAPI):
     sync_task = asyncio.create_task(run_library_sync_loop(interval_seconds=600))
     prewarm_task = asyncio.create_task(run_catalogue_prewarm_loop(interval_seconds=3600, top_n=15))
     watchdog_task = None if is_test_run else asyncio.create_task(run_watchdog_alert_loop(interval_seconds=1800))
+    covers_task = None if is_test_run else asyncio.create_task(run_cover_loop())
     retention_task = None if is_test_run else asyncio.create_task(run_retention_loop(interval_seconds=86400))
 
     try:
@@ -163,7 +166,7 @@ async def lifespan(app: FastAPI):
         sync_task.cancel()
         prewarm_task.cancel()
         bg_tasks = [sync_task, prewarm_task]
-        for optional_task in (watchdog_task, retention_task):
+        for optional_task in (watchdog_task, retention_task, covers_task):
             if optional_task is not None:
                 optional_task.cancel()
                 bg_tasks.append(optional_task)
@@ -216,6 +219,7 @@ app.include_router(auth.router)
 app.include_router(auth.verify_router)
 app.include_router(vault.router)
 app.include_router(adult_preview.router)
+app.include_router(vault_covers.router)
 app.include_router(search.suggest_router)
 app.include_router(search.router)
 app.include_router(grab.router)

@@ -470,6 +470,11 @@ def _start_extraction(media: MediaFile, tracks: list[dict[str, Any]]) -> None:
     job.task = asyncio.get_running_loop().create_task(_extract_embedded(media, pending))
 
 
+def extraction_active() -> bool:
+    """True while a subtitle extraction is running or queued."""
+    return bool(_jobs)
+
+
 async def cancel_extractions() -> None:
     """Stop running extractions (application shutdown)."""
     tasks = [j.task for j in _jobs.values() if j.task is not None]
