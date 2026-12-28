@@ -9,6 +9,7 @@ from fastapi import Depends, HTTPException, Query, Response, status
 from backend.app.routers._access import user_router
 from backend.app.security import get_current_session
 from backend.app.services.tmdb import (
+    ALLOWED_IMAGE_SIZES,
     TmdbRateLimitError,
     enforce_tmdb_rate_limit,
     fetch_tmdb_image,
@@ -47,8 +48,8 @@ async def get_media_preview_image(
     filename: str,
     size: str = Query("w780"),
 ) -> Response:
-    """Same-origin authenticated proxy for TMDB posters (w342) and still backdrops (w780)."""
-    if not is_valid_tmdb_filename(filename) or size not in ("w342", "w780"):
+    """Same-origin authenticated proxy for TMDB posters (w342) and still backdrops (w780, w1280)."""
+    if not is_valid_tmdb_filename(filename) or size not in ALLOWED_IMAGE_SIZES:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
 
     result = await fetch_tmdb_image(filename=filename, size=size)

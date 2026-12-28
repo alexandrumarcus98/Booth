@@ -20,7 +20,7 @@ logger = logging.getLogger("muuvies.tmdb")
 _TMDB_BASE = "https://api.themoviedb.org/3"
 _TMDB_IMAGE_ROOT = "https://image.tmdb.org/t/p"
 _IMAGE_FILE_RE = re.compile(r"^[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)$", re.IGNORECASE)
-_ALLOWED_IMAGE_SIZES = frozenset({"w342", "w780"})
+ALLOWED_IMAGE_SIZES = frozenset({"w342", "w780", "w1280"})
 
 MAX_PREVIEW_FRAMES = 5
 PREVIEW_CACHE_TTL_SECONDS = 24 * 3600
@@ -539,7 +539,7 @@ async def fetch_tmdb_image(filename: str, size: str = "w780") -> tuple[bytes, st
     """Fetch and cache a TMDB poster/backdrop image via same-origin proxy."""
     clean_file = (filename or "").strip()
     clean_size = (size or "w780").strip()
-    if not is_valid_tmdb_filename(clean_file) or clean_size not in _ALLOWED_IMAGE_SIZES:
+    if not is_valid_tmdb_filename(clean_file) or clean_size not in ALLOWED_IMAGE_SIZES:
         return None
 
     cache_key = (clean_size, clean_file)
