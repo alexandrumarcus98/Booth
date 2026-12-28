@@ -12,14 +12,17 @@ from backend.app.ai_prompts import parse_release_attributes
 from backend.app.database import engine
 from backend.app.schemas import TitleCopy, TitleResponse
 from backend.app.services import media_db
+from backend.app.services.library_mirror import _find_matching_entry, describe_torrent
 from backend.app.services.library_view import load_library_with_torrents, match_torrents
 from backend.app.services.queue_safety import queue_warnings
 from backend.app.services.title_colours import set_colour
 from backend.app.services.title_facts import TitleFacts, load_facts, load_facts_by_tmdb, title_key
 from backend.app.services.upstream_types import QBitTorrentInfo
+from backend.app.services.vault_rules import is_adult_torrent
 
 _MAX_TITLE_ID_LEN = 128
 _TMDB_ID_RE = re.compile(r"^tmdb:(movie|tv):(\d+)$")
+_QB_ID_RE = re.compile(r"^qb:([0-9a-f]{40})$")
 _SAME_FILE_TOLERANCE = 0.02
 
 
@@ -66,6 +69,40 @@ def _find_in_library(
     return None
 
 
+def _resolve_qb_alias(
+    library: dict[str, Any],
+    torrents: list[dict[str, Any]],
+    torrent_hash: str,
+    *,
+    vault_unlocked: bool,
+) -> tuple[Literal["movie", "tv", "adult"], dict[str, Any]] | None:
+    """Map a secondary or replaced qb:<hash> id to its canonical entry in the vault-filtered library."""
+    raw = next((t for t in torrents if str(t.get("hash") or "").strip().lower() == torrent_hash), None)
+    if raw is None:
+        return None
+    if is_adult_torrent(raw) and not vault_unlocked:
+        return None
+    desc = describe_torrent(raw)
+    if desc is None:
+        return None
+    if desc.kind == "adult":
+        if not vault_unlocked:
+            return None
+        bucket_name = "adult"
+        resolved_kind: Literal["movie", "tv", "adult"] = "adult"
+    elif desc.kind == "tv":
+        bucket_name = "shows"
+        resolved_kind = "tv"
+    else:
+        bucket_name = "movies"
+        resolved_kind = "movie"
+    bucket = list(library.get(bucket_name) or [])
+    idx = _find_matching_entry(bucket, desc.match_key, desc.year)
+    if idx is None:
+        return None
+    return resolved_kind, bucket[idx]
+
+
 def _find_owned_by_tmdb(
     library: dict[str, Any],
     kind: Literal["movie", "tv"],
@@ -110,9 +147,14 @@ async def _build_copies(
 
     matched_torrents: list[dict[str, Any]] = []
     if kind == "adult":
-        if is_direct:
-            target_hash = tid.removeprefix("qb:").lower()
-            matched_torrents = [t for t in torrents if str(t.get("hash") or "").strip().lower() == target_hash]
+        target_hash = tid.removeprefix("qb:").lower() if is_direct else ""
+        for t in torrents:
+            t_hash = str(t.get("hash") or "").strip().lower()
+            desc = describe_torrent(t)
+            if desc is None or desc.kind != "adult":
+                continue
+            if (is_direct and t_hash == target_hash) or _find_matching_entry([item], desc.match_key, desc.year) == 0:
+                matched_torrents.append(t)
     elif torrents:
         refs = await match_torrents(torrents)
         target_hash = tid.removeprefix("qb:").lower() if is_direct else ""
@@ -231,6 +273,10 @@ async def build_title(
     else:
         library, torrents = await load_library_with_torrents(vault_unlocked=vault_unlocked)
         found = _find_in_library(library, title_id)
+        if found is None:
+            qb_match = _QB_ID_RE.fullmatch(title_id)
+            if qb_match is not None:
+                found = _resolve_qb_alias(library, torrents, qb_match.group(1), vault_unlocked=vault_unlocked)
         if found is None:
             return None
         kind, item = found

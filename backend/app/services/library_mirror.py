@@ -490,7 +490,12 @@ async def get_library_overview_from_mirror(
 _LAST_GOOD_QBIT_TORRENTS: list[dict[str, Any]] | None = None
 
 _RELEASE_CUT_RE = re.compile(
-    r"\b(?:2160p|1080p|720p|480p|360p|4k|uhd|fhd|bluray|blu-ray|brrip|bdrip|web-?dl|webrip|hdtv|remux|hdr10\+?|hdr|dv|dovi|x264|x265|h\.?264|h\.?265|hevc|av1|aac|ac3|eac3|dts|truehd|atmos|flac|proper|repack|extended|unrated|directors\.?cut|imax|nf|amzn|dsnp|hmax|atvp|xxx|vr180|180x180|sbs)\b",
+    r"\b(?:2160p|1080p|720p|480p|360p|4k|uhd|fhd|bluray|blu-ray|brrip|bdrip|web-?dl|webrip|hdtv|remux|"
+    r"hdr10\+?|hdr|dv|dovi|x264|x265|h\.?264|h\.?265|hevc|av1|aac|ac3|eac3|dts|truehd|atmos|flac|"
+    r"proper|repack|extended|unrated|remastered|uncut|theatrical(?:\s+(?:cut|edition))?|"
+    r"directors?(?:'?s|\s+s)?\s+cut|final\s+cut|"
+    r"(?:ultimate|special|anniversary|collectors?)\s+(?:cut|edition|version)|"
+    r"imax|nf|amzn|dsnp|hmax|atvp|xxx|vr180|180x180|sbs)\b",
     re.IGNORECASE,
 )
 _TV_EPISODE_RE = re.compile(

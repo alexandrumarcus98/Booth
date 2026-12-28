@@ -255,6 +255,17 @@ def test_finished_copy_that_replaces_a_radarr_title_keeps_its_details():
     assert movie["episode_count"] == 3
 
 
+def test_clean_torrent_display_title_strips_edition_and_cut_words():
+    assert lm._clean_torrent_display_title("Example.Film.2007.Theatrical.Cut.1080p.BluRay") == "Example Film"
+    assert lm._clean_torrent_display_title("Sample.Film.2021.Directors.Cut.2160p.WEB-DL") == "Sample Film"
+    assert lm._clean_torrent_display_title("Sample.Film.2021.Director's.Cut.1080p") == "Sample Film"
+    assert lm._clean_torrent_display_title("Other.Film.2019.Final.Cut.1080p") == "Other Film"
+    assert lm._clean_torrent_display_title("Other.Film.2019.Special.Edition.1080p") == "Other Film"
+    assert lm._clean_torrent_display_title("Other.Film.2019.Remastered.1080p") == "Other Film"
+    assert lm._clean_torrent_display_title("Special.Ops.2023.1080p.WEB-DL") == "Special Ops"
+    assert lm._clean_torrent_display_title("The.Ultimate.Weapon.2020.1080p") == "The Ultimate Weapon"
+
+
 def test_describe_torrent_filters_invalid_and_non_media():
     assert lm.describe_torrent({}) is None
     assert lm.describe_torrent({"hash": "a" * 40, "name": ""}) is None

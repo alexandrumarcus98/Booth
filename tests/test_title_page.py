@@ -448,3 +448,105 @@ async def test_page_address_serves_the_app():
     assert get_res.status_code == lib.status_code == 200
     assert head_res.status_code == 200
     assert get_res.headers.get("cache-control") == lib.headers.get("cache-control")
+
+
+async def test_two_direct_copies_open_same_title_page_and_list_both(monkeypatch):
+    h1, h2 = "1" * 40, "2" * 40
+    _mock_queue(
+        monkeypatch,
+        True,
+        [
+            {
+                "hash": h1,
+                "name": "Example.Film.2021.1080p.WEB-DL",
+                "category": "Movies",
+                "progress": 1.0,
+                "size": 2_000_000_000,
+            },
+            {
+                "hash": h2,
+                "name": "Example.Film.2021.2160p.REMUX",
+                "category": "Movies",
+                "progress": 0.4,
+                "size": 20_000_000_000,
+            },
+        ],
+    )
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        client.cookies.set(settings.COOKIE_NAME, _token())
+        first = await client.get(f"/api/title/qb:{h1}")
+        second = await client.get(f"/api/title/qb:{h2}")
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert second.json()["title_id"] == first.json()["title_id"] == f"qb:{h1}"
+    assert [c["play_id"] for c in first.json()["copies"]] == [f"qb:{h1}", f"qb:{h2}"]
+    assert [c["play_id"] for c in second.json()["copies"]] == [f"qb:{h1}", f"qb:{h2}"]
+
+
+async def test_old_download_link_redirects_after_radarr_takes_over(monkeypatch):
+    h = "3" * 40
+    await lm.replace_service_library_items(
+        "radarr",
+        [
+            {
+                "id": 7,
+                "title": "Example Film",
+                "year": 2021,
+                "has_file": True,
+                "file_path": "/media/Example.Film.2021.1080p.BluRay.mkv",
+                "size_bytes": 5_000_000_000,
+            }
+        ],
+    )
+    _mock_queue(
+        monkeypatch,
+        True,
+        [
+            {
+                "hash": h,
+                "name": "Example.Film.2021.1080p.BluRay",
+                "category": "Movies",
+                "progress": 1.0,
+                "size": 5_000_000_000,
+            }
+        ],
+    )
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        client.cookies.set(settings.COOKIE_NAME, _token())
+        res = await client.get(f"/api/title/qb:{h}")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["title_id"] == "radarr:7"
+    assert [c["play_id"] for c in body["copies"]] == ["radarr:7"]
+
+
+async def test_adult_duplicate_stays_404_when_locked_even_if_name_matches_radarr(monkeypatch):
+    adult_hash = "4" * 40
+    await lm.replace_service_library_items(
+        "radarr",
+        [{"id": 7, "title": "Shared Title", "year": 2024, "has_file": True}],
+    )
+    _mock_queue(
+        monkeypatch,
+        True,
+        [
+            {
+                "hash": adult_hash,
+                "name": "Shared.Title.2024.XXX.1080p",
+                "category": "adult",
+                "progress": 1.0,
+                "size": 2_000_000_000,
+            }
+        ],
+    )
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        client.cookies.set(settings.COOKIE_NAME, _token(vault_unlocked=False))
+        res = await client.get(f"/api/title/qb:{adult_hash}")
+
+    assert res.status_code == 404
+    assert res.json() == {"detail": "We can't find that title."}

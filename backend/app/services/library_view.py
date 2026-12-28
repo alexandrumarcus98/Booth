@@ -147,22 +147,40 @@ async def match_torrents(torrents: Sequence[Mapping[str, Any]]) -> dict[str, Tit
     movies: list[dict[str, Any]] = list(overview.get("movies") or [])
     shows: list[dict[str, Any]] = list(overview.get("shows") or [])
 
+    non_adult_raw: list[Mapping[str, Any]] = [
+        raw
+        for raw in torrents
+        if isinstance(raw, Mapping) and (d := describe_torrent(raw)) is not None and d.kind != "adult"
+    ]
+    merged = merge_qbit_torrents_into_library(overview, non_adult_raw, vault_unlocked=False)
+    merged_movies: list[dict[str, Any]] = list(merged.get("movies") or [])
+    merged_shows: list[dict[str, Any]] = list(merged.get("shows") or [])
+
     fact_keys: set[TitleKey] = set()
-    matched_entries: dict[str, tuple[str, dict[str, Any] | None]] = {}
+    matched_entries: dict[str, tuple[str, dict[str, Any] | None, str]] = {}
     for desc in described:
         if desc.kind == "adult":
             continue
-        bucket = shows if desc.kind == "tv" else movies
+        raw_bucket = shows if desc.kind == "tv" else movies
+        merged_bucket = merged_shows if desc.kind == "tv" else merged_movies
         service = "sonarr" if desc.kind == "tv" else "radarr"
-        idx = _find_matching_entry(bucket, desc.match_key, desc.year)
+
+        merged_idx = _find_matching_entry(merged_bucket, desc.match_key, desc.year)
+        if merged_idx is not None:
+            canonical_entry = merged_bucket[merged_idx]
+            canonical_id = _item_title_id(canonical_entry.get("id"), service)
+        else:
+            canonical_id = f"qb:{desc.hash}"
+
+        idx = _find_matching_entry(raw_bucket, desc.match_key, desc.year)
         if idx is not None:
-            entry = bucket[idx]
-            matched_entries[desc.hash] = (service, entry)
+            entry = raw_bucket[idx]
+            matched_entries[desc.hash] = (service, entry, canonical_id)
             ekey = title_key(desc.kind, str(entry.get("title") or ""), int(entry.get("year") or 0))
             if ekey is not None:
                 fact_keys.add(ekey)
         else:
-            matched_entries[desc.hash] = ("", None)
+            matched_entries[desc.hash] = ("", None, canonical_id)
             dkey = title_key(desc.kind, desc.title, desc.year or 0)
             if dkey is not None:
                 fact_keys.add(dkey)
@@ -182,7 +200,7 @@ async def match_torrents(torrents: Sequence[Mapping[str, Any]]) -> dict[str, Tit
             )
             continue
 
-        service, matched_entry = matched_entries[desc.hash]
+        _service, matched_entry, canonical_id = matched_entries[desc.hash]
         if matched_entry is not None:
             ekey = title_key(desc.kind, str(matched_entry.get("title") or ""), int(matched_entry.get("year") or 0))
             facts = facts_map.get(ekey) if ekey is not None else None
@@ -190,10 +208,8 @@ async def match_torrents(torrents: Sequence[Mapping[str, Any]]) -> dict[str, Tit
             poster_url = matched_entry.get("poster_url") or (
                 f"/api/media/preview/img/{facts.poster}?size=w342" if (facts and facts.poster) else None
             )
-            replaced_by_finished = not bool(matched_entry.get("has_file")) and desc.progress >= 0.999
-            resolved_title_id = f"qb:{desc.hash}" if replaced_by_finished else f"{service}:{matched_entry['id']}"
             refs[desc.hash] = TitleRef(
-                title_id=resolved_title_id,
+                title_id=canonical_id,
                 title=str(matched_entry.get("title") or "") or None,
                 year=int(matched_entry.get("year") or 0) or None,
                 poster_url=str(poster_url) if poster_url else None,
@@ -206,7 +222,7 @@ async def match_torrents(torrents: Sequence[Mapping[str, Any]]) -> dict[str, Tit
         name_key = dkey[1] if dkey is not None else ""
         if facts is not None:
             refs[desc.hash] = TitleRef(
-                title_id=f"qb:{desc.hash}",
+                title_id=canonical_id,
                 title=facts.title or None,
                 year=desc.year or None,
                 poster_url=f"/api/media/preview/img/{facts.poster}?size=w342" if facts.poster else None,
@@ -214,7 +230,7 @@ async def match_torrents(torrents: Sequence[Mapping[str, Any]]) -> dict[str, Tit
             )
         else:
             refs[desc.hash] = TitleRef(
-                title_id=f"qb:{desc.hash}",
+                title_id=canonical_id,
                 title=None,
                 year=desc.year or None,
                 poster_url=None,
