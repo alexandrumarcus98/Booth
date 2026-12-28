@@ -392,6 +392,12 @@ class TorrentQueueItem(BaseModel):
     streaming: bool = False
     # Set when the files look unsafe (a program posing as, or next to, a video).
     file_warning: str | None = None
+    # Matched library/direct title metadata (additive).
+    title_id: str | None = None
+    title: str | None = None
+    year: int | None = None
+    poster_url: str | None = None
+    colour: str | None = None
 
 
 class QueueActionRequest(BaseModel):
