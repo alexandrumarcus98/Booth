@@ -54,11 +54,15 @@ export function HouseBottomBar({
         aria-current={!isHome && activeTab === 'downloads' ? 'page' : undefined}
         onClick={() => onSelectTab('downloads')}
       >
-        <DownloadIcon />
-        <span className="hl-bottom-label">
-          Downloads
-          {activeDownloadsCount > 0 ? ` ${activeDownloadsCount}` : ''}
+        <span className="hl-bottom-icon">
+          <DownloadIcon />
+          {activeDownloadsCount > 0 && (
+            <span className="hl-bottom-badge" aria-label={`${activeDownloadsCount} active`}>
+              {activeDownloadsCount}
+            </span>
+          )}
         </span>
+        <span>Downloads</span>
       </button>
     </nav>
   );

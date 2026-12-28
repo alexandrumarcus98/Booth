@@ -148,15 +148,18 @@
     font-family: var(--hl-font);
     display: flex;
     flex-direction: column;
+    overflow-x: clip;
   }
 
   .hl-main {
     flex: 1 0 auto;
     width: 100%;
+    min-width: 0;
     max-width: 1440px;
     margin: 0 auto;
     padding: 24px 32px 56px;
     animation: hl-page-in 150ms ease-out both;
+    overflow-x: clip;
   }
 
   .hl-main .bp-container {
@@ -564,7 +567,6 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
     min-height: 440px;
     border-radius: var(--hl-r-card);
     overflow: hidden;
@@ -574,8 +576,10 @@
   }
 
   .hl-hero-media {
-    position: absolute;
-    inset: 0;
+    position: relative;
+    flex: 1 1 200px;
+    min-height: 180px;
+    aspect-ratio: auto;
     border-radius: 0;
   }
 
@@ -586,8 +590,8 @@
   .hl-hero-scrim {
     position: relative;
     z-index: 1;
-    margin-top: auto;
-    padding: 28px 32px;
+    flex: 0 0 auto;
+    padding: 24px 32px 28px;
     background: var(--title-colour, #d8cfc0);
     color: var(--hl-ink);
     display: flex;
@@ -663,7 +667,7 @@
   }
 
   .hl-side-card {
-    flex: 1 1 0;
+    flex: 1 0 auto;
     display: flex;
     flex-direction: column;
     border-radius: var(--hl-r-card);
@@ -680,16 +684,18 @@
   }
 
   .hl-side-art {
-    flex: 1 1 auto;
-    min-height: 120px;
+    flex: 1 1 112px;
+    min-height: 84px;
+    aspect-ratio: auto;
     border-radius: 0;
   }
 
   .hl-side-body {
-    padding: 16px 18px;
+    flex: 0 0 auto;
+    padding: 14px 18px 16px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
   }
 
   .hl-side-title {
@@ -911,17 +917,20 @@
     }
 
     .hl-bottom-btn {
+      position: relative;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       gap: 4px;
       min-height: 52px;
+      padding: 4px 2px;
       border: 0;
       border-radius: var(--hl-r-quiet);
       background: transparent;
       color: var(--hl-soft);
       font: 500 14px/1 var(--hl-font);
+      white-space: nowrap;
       cursor: pointer;
     }
 
@@ -931,10 +940,25 @@
       font-weight: 700;
     }
 
-    .hl-bottom-label {
+    .hl-bottom-icon {
+      position: relative;
       display: inline-flex;
       align-items: center;
-      gap: 4px;
+      justify-content: center;
+    }
+
+    .hl-bottom-badge {
+      position: absolute;
+      top: -6px;
+      right: -14px;
+      min-width: 18px;
+      padding: 1px 5px;
+      border-radius: 999px;
+      background: var(--hl-white);
+      color: var(--hl-ink);
+      font: 700 14px/1.1 var(--hl-font);
+      font-variant-numeric: tabular-nums;
+      text-align: center;
     }
 
     .hl-menu {
