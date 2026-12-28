@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { muuviesApi } from '@/app/api';
+import { muuviesApi, useGetLibraryQuery } from '@/app/api';
 import { logoutThunk } from '@/app/authSlice';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
+import { applyLook, toggleLook } from '@/app/lookSlice';
 import { store } from '@/app/store';
+import { lockVaultThunk } from '@/app/vaultSlice';
 import type {
   AuthConfigResponse,
   AuthMeResponse,
@@ -20,6 +22,10 @@ import {
   VaultModal,
 } from '@/features/vault';
 import { LoadingBar } from '@/components/ui';
+import { HouseHome } from '@/house/home/HouseHome';
+import { HouseAccountMenu } from '@/house/shell/HouseAccountMenu';
+import { HouseShell } from '@/house/shell/HouseShell';
+import { offlineNotice, type LocalLibrarySuggestionSource } from '@/house/shell/shellModel';
 import { gsap, useGSAP, prefersReducedMotion } from '@/motion/gsap';
 import '@/styles/motion.scss';
 import '@/styles/workspace.scss';
@@ -38,6 +44,7 @@ import type { SearchRouteParams } from '@/router';
 
 interface WorkspaceShellProps {
   activeTab: Exclude<WorkspaceTab, 'settings'>;
+  isHome?: boolean;
   initialSettingsOpen?: boolean;
   auth: AuthMeResponse;
   authConfig: AuthConfigResponse;
@@ -48,6 +55,7 @@ interface WorkspaceShellProps {
 
 export default function WorkspaceShell({
   activeTab,
+  isHome = false,
   initialSettingsOpen = false,
   auth,
   authConfig,
@@ -60,6 +68,8 @@ export default function WorkspaceShell({
   const routeSearch = useSearch({ strict: false }) as SearchRouteParams;
   const isAdmin = auth.role === 'admin';
   const loggingOut = useAppSelector((state) => state.auth.loggingOut);
+  const look = useAppSelector((state) => state.look.mode);
+  const isHouse = look === 'house';
 
   const [pendingQuery] = useState<string>(readInitialQuery);
   const theaterWatch = routeSearch.watch;
@@ -72,9 +82,43 @@ export default function WorkspaceShell({
   const [activitySeenMs, setActivitySeenMs] = useState<number>(readActivitySeenMs);
   const [settingsModalOpen, setSettingsModalOpen] = useState(initialSettingsOpen);
 
+  // Sync html.house only while signed-in WorkspaceShell is mounted.
+  useEffect(() => {
+    applyLook(look, true, false);
+    return () => {
+      applyLook('classic', false, false);
+    };
+  }, [look]);
+
+  // Redirect /?q=... or pending landing search straight to /search when House lights is active.
+  useEffect(() => {
+    if (!isHouse || !isHome) return;
+    const redirectQ = routeSearch.q || pendingQuery;
+    if (!redirectQ) return;
+    void navigate({
+      to: '/search',
+      search: ((prev: SearchRouteParams) => ({
+        ...prev,
+        q: redirectQ,
+        page: undefined,
+      })) as never,
+      replace: true,
+    });
+  }, [isHouse, isHome, navigate, pendingQuery, routeSearch.q]);
+
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
-  }, [activeTab]);
+  }, [activeTab, isHome]);
+
+  const handleGoHome = useCallback(() => {
+    void navigate({ to: '/' });
+  }, [navigate]);
+
+  const handleToggleLook = useCallback(() => {
+    const next = look === 'house' ? 'classic' : 'house';
+    dispatch(toggleLook());
+    applyLook(next, true, true);
+  }, [dispatch, look]);
 
   const handleSelectTab = useCallback(
     (tab: Exclude<WorkspaceTab, 'settings'>) => {
@@ -243,8 +287,45 @@ export default function WorkspaceShell({
     onLoggedOut();
   }, [dispatch, loggingOut, onLoggedOut, resetSessionState]);
 
+  const {
+    data: houseLibrary = null,
+    error: houseLibraryErrorObj,
+    isLoading: houseLibraryLoading,
+  } = useGetLibraryQuery(vaultUnlocked, { skip: !isHouse });
+
+  const houseLibraryError =
+    houseLibraryErrorObj &&
+    'message' in houseLibraryErrorObj &&
+    typeof houseLibraryErrorObj.message === 'string'
+      ? houseLibraryErrorObj.message
+      : houseLibraryErrorObj
+        ? 'Failed to load library.'
+        : null;
+
+  const libraryTitles = useMemo<LocalLibrarySuggestionSource[]>(() => {
+    if (!isHouse || !houseLibrary) return [];
+    const list: LocalLibrarySuggestionSource[] = [];
+    for (const item of houseLibrary.movies ?? []) {
+      list.push({ title: item.title, year: item.year, isAdult: false });
+    }
+    for (const item of houseLibrary.shows ?? []) {
+      list.push({ title: item.title, year: item.year, isAdult: false });
+    }
+    if (vaultUnlocked) {
+      for (const item of houseLibrary.adult ?? []) {
+        list.push({ title: item.title, year: item.year, isAdult: true });
+      }
+    }
+    return list;
+  }, [houseLibrary, isHouse, vaultUnlocked]);
+
+  const handleLockVault = useCallback(() => {
+    void dispatch(lockVaultThunk());
+  }, [dispatch]);
+
   const activeDownloadsCount = telemetry?.active_torrents_count ?? queue.length;
   const offlineServices = (telemetry?.services || []).filter((svc) => !svc.connected);
+  const offlineMessage = useMemo(() => offlineNotice(telemetry?.services), [telemetry?.services]);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -255,7 +336,11 @@ export default function WorkspaceShell({
     };
     const onPointer = (e: PointerEvent) => {
       const target = e.target as Element;
-      if (!menuRef.current?.contains(target) && !target.closest?.('.bp-bottomtabs')) {
+      if (
+        !menuRef.current?.contains(target) &&
+        !target.closest?.('.bp-bottomtabs') &&
+        !target.closest?.('.hl-bottombar')
+      ) {
         setMenuOpen(false);
       }
     };
@@ -267,19 +352,201 @@ export default function WorkspaceShell({
     };
   }, [menuOpen]);
 
-  // Short fade-and-rise when switching sections.
+  // Short fade-and-rise when switching sections in classic mode.
   const mainRef = useRef<HTMLElement>(null);
   useGSAP(
     () => {
-      if (!mainRef.current || prefersReducedMotion()) return;
+      if (isHouse || !mainRef.current || prefersReducedMotion()) return;
       gsap.fromTo(
         mainRef.current.children,
         { autoAlpha: 0, y: 16 },
         { autoAlpha: 1, y: 0, duration: 0.5, ease: 'expo.out', stagger: 0.06, clearProps: 'transform,opacity,visibility' },
       );
     },
-    { dependencies: [activeTab], scope: mainRef },
+    { dependencies: [activeTab, isHouse], scope: mainRef },
   );
+
+  const sharedModals = (
+    <>
+      <TheaterModal
+        itemId={theaterTarget?.itemId ?? null}
+        title={theaterTarget?.title ?? ''}
+        onClose={handleClosePlayer}
+      />
+
+      <VaultModal
+        open={vaultModalOpen}
+        unlocked={vaultUnlocked}
+        onClose={() => setVaultModalOpen(false)}
+        onChanged={handleVaultChanged}
+      />
+
+      <ActivityDrawer
+        open={activityDrawerOpen}
+        onClose={handleCloseActivityDrawer}
+        events={activityEvents}
+        unreadCount={activityUnreadCount}
+        loading={activityLoading}
+        error={activityError}
+        theme={theme}
+        onToggleTheme={onToggleTheme}
+        hideThemeToggle={isHouse}
+        lastSeenMs={activitySeenMs}
+        onMarkAllRead={handleMarkActivityRead}
+      />
+
+      {isAdmin && (
+        <SettingsModal
+          open={settingsModalOpen}
+          isAdmin={isAdmin}
+          onClose={() => setSettingsModalOpen(false)}
+          onSaved={() => void fetchTelemetryAndQueue()}
+        />
+      )}
+    </>
+  );
+
+  const nonHomeContent = (
+    <>
+      {activeTab === 'search' && (
+        <div className="bp-list" style={{ gap: '16px' }}>
+          <SearchView
+            vaultUnlocked={vaultUnlocked}
+            initialQuery={routeSearch.q ? undefined : pendingQuery}
+            urlSearch={{
+              q: routeSearch.q,
+              cat: routeSearch.cat,
+              fmt: routeSearch.fmt,
+              sort: routeSearch.sort,
+              page: routeSearch.page,
+            }}
+            onSyncSearchParams={handleSyncSearchParams}
+            onOpenPlayer={handleOpenPlayer}
+            onPrefetchManifest={handlePrefetchManifest}
+          />
+          {!isHouse && (
+            <IdleLibraryView
+              vaultUnlocked={vaultUnlocked}
+              playbackItems={playbackItems}
+              onOpenPlayer={handleOpenPlayer}
+              onPrefetchManifest={handlePrefetchManifest}
+              onRunSearch={handleRunSearch}
+            />
+          )}
+        </div>
+      )}
+
+      {activeTab === 'library' && (
+        <LibraryView
+          vaultUnlocked={vaultUnlocked}
+          onOpenPlayer={handleOpenPlayer}
+          onPrefetchManifest={handlePrefetchManifest}
+        />
+      )}
+
+      {activeTab === 'downloads' && (
+        <DownloadsView
+          queue={queue}
+          loading={queueLoading}
+          telemetry={telemetry}
+          vaultUnlocked={vaultUnlocked}
+          onRefresh={() => void fetchTelemetryAndQueue()}
+          onOpenPlayer={handleOpenPlayer}
+        />
+      )}
+
+      {activeTab === 'maintenance' && (
+        <MaintenanceView
+          report={maintenanceReport}
+          loading={maintenanceLoading}
+          telemetry={telemetry}
+          onRefresh={(force) => void fetchMaintenanceReport(Boolean(force))}
+        />
+      )}
+
+      {activeTab === 'account' && (
+        <AccountView
+          username={auth.username}
+          email={auth.email}
+          isAdmin={isAdmin}
+          vaultUnlocked={vaultUnlocked}
+          loggingOut={loggingOut}
+          onOpenVault={() => setVaultModalOpen(true)}
+          onOpenAdmin={() => handleSelectTab('admin')}
+          onLogout={() => void handleLogout()}
+        />
+      )}
+
+      {activeTab === 'admin' && isAdmin && (
+        <AdminView
+          currentUsername={auth.username}
+          onOpenSettings={() => setSettingsModalOpen(true)}
+        />
+      )}
+    </>
+  );
+
+  if (isHouse) {
+    const houseAccountMenu = (
+      <HouseAccountMenu
+        id="hl-account-menu"
+        menuOpen={menuOpen}
+        username={auth.username}
+        email={auth.email}
+        isAdmin={isAdmin}
+        activityUnreadCount={activityUnreadCount}
+        offlineMessage={offlineMessage}
+        jellyfinUrl={telemetry?.jellyfin_web_url}
+        loggingOut={loggingOut}
+        onCloseMenu={() => setMenuOpen(false)}
+        onOpenActivity={() => setActivityDrawerOpen(true)}
+        onOpenSettings={() => setSettingsModalOpen(true)}
+        onNavigate={(tab) => handleSelectTab(tab)}
+        onToggleLook={handleToggleLook}
+        onLogout={() => void handleLogout()}
+      />
+    );
+
+    return (
+      <HouseShell
+        isHome={isHome}
+        activeTab={activeTab}
+        vaultUnlocked={vaultUnlocked}
+        vaultExpiresIn={vaultExpiresIn}
+        username={auth.username}
+        activeDownloadsCount={activeDownloadsCount}
+        offlineMessage={offlineMessage}
+        loading={activeTab === 'maintenance' && maintenanceLoading}
+        libraryTitles={libraryTitles}
+        menuOpen={menuOpen}
+        menuRef={menuRef}
+        accountMenu={houseAccountMenu}
+        onGoHome={handleGoHome}
+        onSelectTab={handleSelectTab}
+        onSubmitSearch={handleRunSearch}
+        onOpenVault={() => setVaultModalOpen(true)}
+        onLockVault={handleLockVault}
+        onToggleMenu={() => setMenuOpen((v) => !v)}
+        modals={sharedModals}
+      >
+        {isHome ? (
+          <HouseHome
+            library={houseLibrary}
+            libraryLoading={houseLibraryLoading}
+            libraryError={houseLibraryError}
+            playbackItems={playbackItems}
+            vaultUnlocked={vaultUnlocked}
+            onOpenPlayer={handleOpenPlayer}
+            onPrefetchManifest={handlePrefetchManifest}
+            onOpenLibrary={() => handleSelectTab('library')}
+            onOpenSearch={() => handleSelectTab('search')}
+          />
+        ) : (
+          nonHomeContent
+        )}
+      </HouseShell>
+    );
+  }
 
   const accountMenu = (
     <AccountMenu
@@ -294,6 +561,7 @@ export default function WorkspaceShell({
       onOpenVault={() => setVaultModalOpen(true)}
       onOpenSettings={() => setSettingsModalOpen(true)}
       onNavigate={(tab) => handleSelectTab(tab)}
+      onToggleLook={handleToggleLook}
       onLogout={() => void handleLogout()}
     />
   );
@@ -325,79 +593,7 @@ export default function WorkspaceShell({
         <LoadingBar active={activeTab === 'maintenance' && maintenanceLoading} />
 
         <main ref={mainRef} className="ws-main">
-          {activeTab === 'search' && (
-            <div className="bp-list" style={{ gap: '16px' }}>
-              <SearchView
-                vaultUnlocked={vaultUnlocked}
-                initialQuery={routeSearch.q ? undefined : pendingQuery}
-                urlSearch={{
-                  q: routeSearch.q,
-                  cat: routeSearch.cat,
-                  fmt: routeSearch.fmt,
-                  sort: routeSearch.sort,
-                  page: routeSearch.page,
-                }}
-                onSyncSearchParams={handleSyncSearchParams}
-                onOpenPlayer={handleOpenPlayer}
-                onPrefetchManifest={handlePrefetchManifest}
-              />
-              <IdleLibraryView
-                vaultUnlocked={vaultUnlocked}
-                playbackItems={playbackItems}
-                onOpenPlayer={handleOpenPlayer}
-                onPrefetchManifest={handlePrefetchManifest}
-                onRunSearch={handleRunSearch}
-              />
-            </div>
-          )}
-
-          {activeTab === 'library' && (
-            <LibraryView
-              vaultUnlocked={vaultUnlocked}
-              onOpenPlayer={handleOpenPlayer}
-              onPrefetchManifest={handlePrefetchManifest}
-            />
-          )}
-
-          {activeTab === 'downloads' && (
-            <DownloadsView
-              queue={queue}
-              loading={queueLoading}
-              telemetry={telemetry}
-              vaultUnlocked={vaultUnlocked}
-              onRefresh={() => void fetchTelemetryAndQueue()}
-              onOpenPlayer={handleOpenPlayer}
-            />
-          )}
-
-          {activeTab === 'maintenance' && (
-            <MaintenanceView
-              report={maintenanceReport}
-              loading={maintenanceLoading}
-              telemetry={telemetry}
-              onRefresh={(force) => void fetchMaintenanceReport(Boolean(force))}
-            />
-          )}
-
-          {activeTab === 'account' && (
-            <AccountView
-              username={auth.username}
-              email={auth.email}
-              isAdmin={isAdmin}
-              vaultUnlocked={vaultUnlocked}
-              loggingOut={loggingOut}
-              onOpenVault={() => setVaultModalOpen(true)}
-              onOpenAdmin={() => handleSelectTab('admin')}
-              onLogout={() => void handleLogout()}
-            />
-          )}
-
-          {activeTab === 'admin' && isAdmin && (
-            <AdminView
-              currentUsername={auth.username}
-              onOpenSettings={() => setSettingsModalOpen(true)}
-            />
-          )}
+          {nonHomeContent}
         </main>
 
         {/* Status line (dashboard .status-meta): seedbox facts, and services only when one is down. */}
@@ -433,43 +629,7 @@ export default function WorkspaceShell({
         onToggleMenu={() => setMenuOpen((v) => !v)}
       />
 
-      {/* Modals */}
-      <TheaterModal
-        itemId={theaterTarget?.itemId ?? null}
-        title={theaterTarget?.title ?? ''}
-        onClose={handleClosePlayer}
-      />
-
-      <VaultModal
-        open={vaultModalOpen}
-        unlocked={vaultUnlocked}
-        onClose={() => setVaultModalOpen(false)}
-        onChanged={handleVaultChanged}
-      />
-
-
-
-      <ActivityDrawer
-        open={activityDrawerOpen}
-        onClose={handleCloseActivityDrawer}
-        events={activityEvents}
-        unreadCount={activityUnreadCount}
-        loading={activityLoading}
-        error={activityError}
-        theme={theme}
-        onToggleTheme={onToggleTheme}
-        lastSeenMs={activitySeenMs}
-        onMarkAllRead={handleMarkActivityRead}
-      />
-
-      {isAdmin && (
-        <SettingsModal
-          open={settingsModalOpen}
-          isAdmin={isAdmin}
-          onClose={() => setSettingsModalOpen(false)}
-          onSaved={() => void fetchTelemetryAndQueue()}
-        />
-      )}
+      {sharedModals}
     </div>
   );
 }
