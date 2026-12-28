@@ -17,6 +17,7 @@ export interface ActivityDrawerProps {
   error: string | null;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
+  hideThemeToggle?: boolean;
   lastSeenMs: number;
   onMarkAllRead: () => void;
 }
@@ -33,6 +34,7 @@ export default function ActivityDrawer({
   error,
   theme,
   onToggleTheme,
+  hideThemeToggle = false,
   lastSeenMs,
   onMarkAllRead,
 }: ActivityDrawerProps) {
@@ -138,15 +140,17 @@ export default function ActivityDrawer({
             )}
           </div>
           <div className="ws-drawer-head-actions">
-            <button
-              type="button"
-              className="bp-icon-btn"
-              onClick={onToggleTheme}
-              aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
-              title={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
-            >
-              {theme === 'light' ? <MoonIcon /> : <SunIcon />}
-            </button>
+            {!hideThemeToggle && (
+              <button
+                type="button"
+                className="bp-icon-btn"
+                onClick={onToggleTheme}
+                aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
+                title={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
+              >
+                {theme === 'light' ? <MoonIcon /> : <SunIcon />}
+              </button>
+            )}
             <button
               ref={closeBtnRef}
               type="button"

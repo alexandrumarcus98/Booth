@@ -6,6 +6,7 @@ import {
   loadSessionThunk,
 } from '@/app/authSlice';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
+import { applyLook } from '@/app/lookSlice';
 import { toggleTheme } from '@/app/themeSlice';
 import { applyTheme } from '@/lib/theme';
 import type { WorkspaceTab } from '@/types/api';
@@ -25,6 +26,12 @@ export function RootLayout() {
     isInitialTheme.current = false;
     applyTheme(theme, animate);
   }, [theme]);
+
+  useEffect(() => {
+    if (!auth?.authenticated) {
+      applyLook('classic', false, false);
+    }
+  }, [auth?.authenticated]);
 
   useEffect(() => {
     const sessionPromise = dispatch(loadSessionThunk());
@@ -68,6 +75,7 @@ export function IndexView() {
     return (
       <WorkspaceShell
         activeTab="search"
+        isHome
         auth={auth}
         authConfig={authConfig}
         theme={theme}

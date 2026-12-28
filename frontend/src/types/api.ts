@@ -76,17 +76,35 @@ export interface MediaPreviewResponse {
 
 export interface LibraryItem {
   id: string | number;
+  title_id?: string;
   title: string;
   year?: number | string | null;
   type?: string;
   resolution?: string | null;
   poster_url?: string | null;
+  backdrop_url?: string | null;
+  colour?: string | null;
+  runtime_min?: number | null;
+  /** Unix timestamp (seconds) when added; 0 or omitted when unknown. */
+  added_at?: number | null;
+  episode_count?: number | null;
+  tmdb_id?: number | null;
+  download_id?: string | null;
+  download_pct?: number | null;
   /** Short-lived Vault-scoped preview token for adult cover art (never present when locked). */
   preview_token?: string | null;
   /** False when the *arr service has no file on disk for this title yet. */
   has_file?: boolean;
   /** Download progress percentage (0-100) for direct qBittorrent items. */
   progress_pct?: number | null;
+}
+
+/** Shape returned by `GET /api/suggest` (local FTS5 + grab history). */
+export interface LocalSuggestionItem {
+  title: string;
+  source?: string | null;
+  year?: number | null;
+  res?: string | null;
 }
 
 export interface LibraryResponse {
