@@ -141,11 +141,15 @@ async def load_facts_by_tmdb(kind: str, tmdb_id: int) -> TitleFacts | None:
     return _row_to_facts(row) if row is not None else None
 
 
-async def refresh_title_facts(items: Sequence[tuple[str, dict[str, Any]]]) -> None:
-    """Look up and persist TMDB facts for up to MAX_LOOKUPS_PER_RUN non-adult titles."""
+async def refresh_title_facts(
+    items: Sequence[tuple[str, dict[str, Any]]],
+    *,
+    max_lookups: int = MAX_LOOKUPS_PER_RUN,
+) -> None:
+    """Look up and persist TMDB facts for up to max_lookups non-adult titles."""
     if not (settings.TMDB_READ_ONLY_API_KEY or "").strip():
         return
-    if not items:
+    if not items or max_lookups <= 0:
         return
     async with engine.connect() as conn:
         rows = (
@@ -179,7 +183,7 @@ async def refresh_title_facts(items: Sequence[tuple[str, dict[str, Any]]]) -> No
         saved = existing.get(key)
         if saved and (saved[0] > 0 or now - saved[1] < RETRY_SECONDS):
             continue
-        if lookups >= MAX_LOOKUPS_PER_RUN:
+        if lookups >= max_lookups:
             break
         lookups += 1
         try:

@@ -1225,6 +1225,122 @@
     padding-top: 4px;
   }
 
+  /* ---- House Search (/search) ---- */
+  .hl-search-page {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .hl-search-page-form {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .hl-search-page-form .hl-search-input {
+    min-height: 48px;
+  }
+
+  .hl-search-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .hl-notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border: 1px solid var(--hl-line);
+    border-radius: var(--hl-r-quiet);
+    background: var(--hl-raised);
+    color: var(--hl-white);
+    font: 500 15px/1.35 var(--hl-font);
+  }
+
+  .hl-search-featured {
+    padding: 24px 28px;
+    border-radius: var(--hl-r-card);
+    background: var(--title-colour, #d8cfc0);
+    color: var(--hl-ink);
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .hl-search-featured-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .hl-search-featured-title {
+    margin: 4px 0 0;
+    font: 700 clamp(32px, 4.5vw, 56px) / 1.05 var(--hl-font);
+    letter-spacing: -0.025em;
+    overflow-wrap: break-word;
+  }
+
+  .hl-featured-versions {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid rgba(20, 20, 20, 0.25);
+  }
+
+  .hl-featured-version {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid rgba(20, 20, 20, 0.2);
+  }
+
+  .hl-featured-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font: 700 15px/1.3 var(--hl-font);
+    color: var(--hl-ink);
+  }
+
+  .hl-featured-sub {
+    font: 400 14px/1.3 var(--hl-font);
+    color: var(--hl-ink);
+    opacity: 0.85;
+    overflow-wrap: anywhere;
+  }
+
+  .hl-file-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .hl-filter-check {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    font: 500 15px/1.3 var(--hl-font);
+    color: var(--hl-white);
+    cursor: pointer;
+  }
+
+  .hl-filter-check input[type='checkbox'] {
+    width: 20px;
+    height: 20px;
+  }
+
   /* ---- Phone layout (< 768px) ---- */
   @media (max-width: 767px) {
     .hl-topbar-inner {
@@ -1305,6 +1421,15 @@
     .hl-row-end {
       width: 100%;
       justify-content: space-between;
+    }
+
+    .hl-search-featured {
+      padding: 20px;
+    }
+
+    .hl-featured-version {
+      flex-direction: column;
+      align-items: flex-start;
     }
 
     .hl-filter-backdrop {
