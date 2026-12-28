@@ -29,6 +29,7 @@ import type {
   SubtitleListResponse,
   SuggestionItem,
   TelemetryResponse,
+  TitleResponse,
 } from '@/types/api';
 
 export interface ApiFetchArgs {
@@ -99,6 +100,16 @@ export const muuviesApi = createApi({
       query: () => ({ url: '/api/library' }),
       keepUnusedDataFor: 120,
       providesTags: ['Library'],
+    }),
+    getTitle: builder.query<TitleResponse, { titleId: string; vaultUnlocked: boolean }>({
+      query: ({ titleId }) => ({ url: `/api/title/${encodeURIComponent(titleId)}` }),
+      keepUnusedDataFor: 60,
+      providesTags: (_result, _error, { titleId }) => [
+        'Library',
+        'Playback',
+        'Queue',
+        { type: 'Library', id: titleId },
+      ],
     }),
     refreshLibrary: builder.mutation<LibraryResponse, boolean>({
       query: () => ({ url: '/api/library?refresh=1' }),
@@ -334,6 +345,7 @@ export const {
   useGetTelemetryQuery,
   useGetQueueQuery,
   useGetLibraryQuery,
+  useGetTitleQuery,
   useRefreshLibraryMutation,
   useQueueActionMutation,
   useStartStreamModeMutation,

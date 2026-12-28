@@ -1,7 +1,15 @@
 import type { components } from './api.gen';
 
 export type ThemeMode = 'dark' | 'light';
-export type WorkspaceTab = 'search' | 'library' | 'downloads' | 'maintenance' | 'admin' | 'account' | 'settings';
+export type WorkspaceTab =
+  | 'search'
+  | 'library'
+  | 'title'
+  | 'downloads'
+  | 'maintenance'
+  | 'admin'
+  | 'account'
+  | 'settings';
 
 export type AdminUserItem = components['schemas']['AdminUserItem'];
 export type AdminUsersResponse = components['schemas']['AdminUsersResponse'];
@@ -37,6 +45,8 @@ export type TelemetryResponse = components['schemas']['TelemetryResponse'];
 export type GrabHistoryItem = components['schemas']['GrabHistoryItem'];
 export type PlaybackProgressItem = components['schemas']['PlaybackProgressResponse'];
 export type VaultStatusResponse = components['schemas']['VaultStatusResponse'];
+export type TitleCopy = components['schemas']['TitleCopy'];
+export type TitleResponse = components['schemas']['TitleResponse'];
 
 // Endpoints without FastAPI response_model schemas yet:
 export interface AuthMeResponse {

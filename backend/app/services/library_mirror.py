@@ -557,7 +557,7 @@ def _years_compatible(year_a: Any, year_b: Any) -> bool:
     ya = int(year_a or 0) if str(year_a or "").isdigit() else 0
     yb = int(year_b or 0) if str(year_b or "").isdigit() else 0
     if ya and yb:
-        return ya == yb
+        return abs(ya - yb) <= 1
     return True
 
 

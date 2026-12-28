@@ -10,6 +10,7 @@ export interface HouseHomeProps {
   libraryError: string | null;
   playbackItems: ReadonlyArray<PlaybackProgressItem>;
   vaultUnlocked: boolean;
+  onOpenTitle: (titleId: string) => void;
   onOpenPlayer: (itemId: string, title: string) => void;
   onPrefetchManifest: (itemId: string) => void;
   onOpenLibrary: () => void;
@@ -27,6 +28,7 @@ export function HouseHome({
   libraryError,
   playbackItems,
   vaultUnlocked,
+  onOpenTitle,
   onOpenPlayer,
   onPrefetchManifest,
   onOpenLibrary,
@@ -80,8 +82,12 @@ export function HouseHome({
     ? undefined
     : ({ '--title-colour': hero.colour } as CSSProperties);
 
-  const openCard = (card: HomeCardItem) => {
+  const playCard = (card: HomeCardItem) => {
     onOpenPlayer(card.playId, safePlayerTitle(card));
+  };
+
+  const openTitlePage = (card: HomeCardItem) => {
+    onOpenTitle(card.playId);
   };
 
   return (
@@ -91,7 +97,7 @@ export function HouseHome({
           className={`hl-hero${hero.isAdult ? ' hl-hero--vault' : ' hl-on-colour'}`}
           style={heroStyle}
           onMouseEnter={() => onPrefetchManifest(hero.playId)}
-          onClick={() => openCard(hero)}
+          onClick={() => openTitlePage(hero)}
         >
           <Artwork
             title={hero.title}
@@ -117,7 +123,7 @@ export function HouseHome({
                 onFocus={() => onPrefetchManifest(hero.playId)}
                 onClick={(e) => {
                   e.stopPropagation();
-                  openCard(hero);
+                  playCard(hero);
                 }}
               >
                 <PlayIcon />
@@ -138,7 +144,7 @@ export function HouseHome({
                   card.isAdult ? undefined : ({ '--title-colour': card.colour } as CSSProperties)
                 }
                 onMouseEnter={() => onPrefetchManifest(card.playId)}
-                onClick={() => openCard(card)}
+                onClick={() => openTitlePage(card)}
               >
                 <Artwork
                   title={card.title}
@@ -165,7 +171,7 @@ export function HouseHome({
                       onFocus={() => onPrefetchManifest(card.playId)}
                       onClick={(e) => {
                         e.stopPropagation();
-                        openCard(card);
+                        playCard(card);
                       }}
                     >
                       Resume
@@ -194,7 +200,7 @@ export function HouseHome({
                 }
                 onMouseEnter={() => onPrefetchManifest(card.playId)}
                 onFocus={() => onPrefetchManifest(card.playId)}
-                onClick={() => openCard(card)}
+                onClick={() => openTitlePage(card)}
               >
                 <Artwork
                   title={card.title}
@@ -238,7 +244,7 @@ export function HouseHome({
                 }
                 onMouseEnter={() => onPrefetchManifest(card.playId)}
                 onFocus={() => onPrefetchManifest(card.playId)}
-                onClick={() => openCard(card)}
+                onClick={() => openTitlePage(card)}
               >
                 <Artwork
                   title={card.title}

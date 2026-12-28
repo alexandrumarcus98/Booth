@@ -23,9 +23,11 @@ import {
 } from '@/features/vault';
 import { LoadingBar } from '@/components/ui';
 import { HouseHome } from '@/house/home/HouseHome';
+import { HouseLibrary } from '@/house/library/HouseLibrary';
 import { HouseAccountMenu } from '@/house/shell/HouseAccountMenu';
 import { HouseShell } from '@/house/shell/HouseShell';
 import { offlineNotice, type LocalLibrarySuggestionSource } from '@/house/shell/shellModel';
+import { HouseTitlePage } from '@/house/title/HouseTitlePage';
 import { gsap, useGSAP, prefersReducedMotion } from '@/motion/gsap';
 import '@/styles/motion.scss';
 import '@/styles/workspace.scss';
@@ -45,6 +47,7 @@ import type { SearchRouteParams } from '@/router';
 interface WorkspaceShellProps {
   activeTab: Exclude<WorkspaceTab, 'settings'>;
   isHome?: boolean;
+  titleId?: string;
   initialSettingsOpen?: boolean;
   auth: AuthMeResponse;
   authConfig: AuthConfigResponse;
@@ -56,6 +59,7 @@ interface WorkspaceShellProps {
 export default function WorkspaceShell({
   activeTab,
   isHome = false,
+  titleId,
   initialSettingsOpen = false,
   auth,
   authConfig,
@@ -112,6 +116,24 @@ export default function WorkspaceShell({
 
   const handleGoHome = useCallback(() => {
     void navigate({ to: '/' });
+  }, [navigate]);
+
+  const handleOpenTitle = useCallback(
+    (nextTitleId: string) => {
+      void navigate({
+        to: '/title/$titleId',
+        params: { titleId: nextTitleId },
+      });
+    },
+    [navigate],
+  );
+
+  const handleGoBack = useCallback(() => {
+    if (window.history.length > 1) {
+      window.history.back();
+    } else {
+      void navigate({ to: '/library' });
+    }
   }, [navigate]);
 
   const handleToggleLook = useCallback(() => {
@@ -436,9 +458,31 @@ export default function WorkspaceShell({
         </div>
       )}
 
-      {activeTab === 'library' && (
-        <LibraryView
+      {activeTab === 'library' &&
+        (isHouse ? (
+          <HouseLibrary
+            library={houseLibrary}
+            libraryLoading={houseLibraryLoading}
+            libraryError={houseLibraryError}
+            playbackItems={playbackItems}
+            vaultUnlocked={vaultUnlocked}
+            onOpenTitle={handleOpenTitle}
+          />
+        ) : (
+          <LibraryView
+            vaultUnlocked={vaultUnlocked}
+            onOpenPlayer={handleOpenPlayer}
+            onPrefetchManifest={handlePrefetchManifest}
+          />
+        ))}
+
+      {activeTab === 'title' && titleId && (
+        <HouseTitlePage
+          titleId={titleId}
+          library={houseLibrary}
           vaultUnlocked={vaultUnlocked}
+          onBack={handleGoBack}
+          onOpenLibrary={() => handleSelectTab('library')}
           onOpenPlayer={handleOpenPlayer}
           onPrefetchManifest={handlePrefetchManifest}
         />
@@ -536,6 +580,7 @@ export default function WorkspaceShell({
             libraryError={houseLibraryError}
             playbackItems={playbackItems}
             vaultUnlocked={vaultUnlocked}
+            onOpenTitle={handleOpenTitle}
             onOpenPlayer={handleOpenPlayer}
             onPrefetchManifest={handlePrefetchManifest}
             onOpenLibrary={() => handleSelectTab('library')}
