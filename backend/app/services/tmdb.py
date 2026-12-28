@@ -14,13 +14,14 @@ from typing import Any
 from backend.app.config import settings
 from backend.app.services.http_clients import get_search_client
 from backend.app.services.search_scoring import matches_adult_marker
+from backend.app.services.vault_rules import is_adult_category, is_adult_release_name
 
 logger = logging.getLogger("muuvies.tmdb")
 
 _TMDB_BASE = "https://api.themoviedb.org/3"
 _TMDB_IMAGE_ROOT = "https://image.tmdb.org/t/p"
 _IMAGE_FILE_RE = re.compile(r"^[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)$", re.IGNORECASE)
-_ALLOWED_IMAGE_SIZES = frozenset({"w342", "w780"})
+ALLOWED_IMAGE_SIZES = frozenset({"w342", "w780", "w1280"})
 
 MAX_PREVIEW_FRAMES = 5
 PREVIEW_CACHE_TTL_SECONDS = 24 * 3600
@@ -70,6 +71,18 @@ class ParsedMediaQuery:
     title: str
     year: int | None
     kind: str  # "movie" | "tv" | "multi"
+
+
+@dataclass(frozen=True)
+class TitleLookup:
+    tmdb_id: int
+    title: str
+    year: int
+    runtime_min: int
+    director: str
+    overview: str
+    poster: str
+    backdrop: str
 
 
 # In-memory caches & limits (never persisted).
@@ -135,10 +148,9 @@ def _tmdb_auth(key: str) -> tuple[dict[str, str], dict[str, str]]:
 
 def is_blocked_adult_query(title: str, category: str = "") -> bool:
     """Return True if a title or category belongs to Adult Vault and must never be sent to TMDB."""
-    cat_low = (category or "").strip().lower()
-    if "adult" in cat_low or "xxx" in cat_low or "whisparr" in cat_low:
+    if is_adult_category(category):
         return True
-    return matches_adult_marker(title or "")
+    return is_adult_release_name(title) or matches_adult_marker(title or "")
 
 
 def _normalize_match_str(text: str) -> str:
@@ -484,9 +496,150 @@ async def lookup_show_poster(title: str, year: int | None = None) -> str | None:
     return _clean_tmdb_filename(best.get("poster_path")) if best else None
 
 
-def _release_year(item: dict[str, Any]) -> int:
-    raw = str(item.get("release_date") or "")[:4]
+def _item_year(item: dict[str, Any], kind: str) -> int:
+    field = "first_air_date" if kind == "tv" else "release_date"
+    raw = str(item.get(field) or "")[:4]
     return int(raw) if raw.isdigit() else 0
+
+
+def _exact_matches(results: list[dict[str, Any]], wanted: str, year: int, kind: str) -> list[dict[str, Any]]:
+    title_field = "name" if kind == "tv" else "title"
+    orig_field = "original_name" if kind == "tv" else "original_title"
+    out: list[dict[str, Any]] = []
+    for item in results:
+        if not isinstance(item, dict) or item.get("adult"):
+            continue
+        names = {
+            _normalize_match_str(str(item.get(title_field) or "")),
+            _normalize_match_str(str(item.get(orig_field) or "")),
+        }
+        if wanted not in names:
+            continue
+        if year and abs(_item_year(item, kind) - year) > 1:
+            continue
+        out.append(item)
+    return out
+
+
+def _join_directors(crew: Any) -> str:
+    if not isinstance(crew, list):
+        return ""
+    names: list[str] = []
+    seen: set[str] = set()
+    for member in crew:
+        if not isinstance(member, dict) or member.get("job") != "Director":
+            continue
+        name = str(member.get("name") or "").strip()
+        if name and name not in seen:
+            seen.add(name)
+            names.append(name)
+    if not names:
+        return ""
+    if len(names) == 1:
+        return names[0]
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+async def _fetch_title_details(
+    kind: str,
+    tmdb_id: int,
+    headers: dict[str, str],
+    base_params: dict[str, str],
+) -> dict[str, Any] | None:
+    params = {**base_params, "language": "en-US"}
+    if kind == "movie":
+        params["append_to_response"] = "credits"
+    client = get_search_client()
+    sem = _get_tmdb_semaphore()
+    try:
+        async with sem:
+            resp = await client.get(f"{_TMDB_BASE}/{kind}/{tmdb_id}", headers=headers, params=params, timeout=5.0)
+    except Exception as exc:
+        raise TmdbLookupError(type(exc).__name__) from exc
+    if resp.status_code == 404:
+        return None
+    if resp.status_code != 200:
+        raise TmdbLookupError(f"TMDB details returned HTTP {resp.status_code}")
+    try:
+        data = resp.json()
+    except Exception as exc:
+        raise TmdbLookupError(type(exc).__name__) from exc
+    return data if isinstance(data, dict) else None
+
+
+async def lookup_title_facts(
+    kind: str,
+    title: str,
+    year: int = 0,
+    tmdb_id: int = 0,
+) -> TitleLookup | None:
+    """Look up full TMDB facts for a non-adult movie or TV show.
+
+    Returns None when TMDB has no confident match (or the title is blocked/adult).
+    Raises TmdbLookupError when TMDB cannot answer.
+    """
+    if kind not in ("movie", "tv"):
+        return None
+    key = (settings.TMDB_READ_ONLY_API_KEY or "").strip()
+    if not key:
+        raise TmdbLookupError("TMDB key is not configured")
+    clean = (title or "").strip()
+    wanted = _normalize_match_str(clean)
+    if is_blocked_adult_query(clean, "tv" if kind == "tv" else "movies"):
+        return None
+
+    headers, base_params = _tmdb_auth(key)
+    resolved_id = int(tmdb_id or 0)
+    if resolved_id <= 0:
+        if len(clean) < 2 or not wanted:
+            return None
+        if kind == "movie" and not year:
+            return None
+        parsed = ParsedMediaQuery(title=clean, year=year or None, kind=kind)
+        attempts = (True, False) if year else (False,)
+        best: dict[str, Any] | None = None
+        for include_year in attempts:
+            try:
+                results = await _search_tmdb(
+                    parsed, headers, base_params, include_year=include_year, raise_on_error=True
+                )
+            except TmdbLookupError:
+                raise
+            except Exception as exc:
+                raise TmdbLookupError(type(exc).__name__) from exc
+            matches = _exact_matches(results, wanted, year, kind)
+            if not matches:
+                continue
+            if not year and len(matches) != 1:
+                return None
+            best = max(matches, key=lambda i: (_item_year(i, kind) == year, float(i.get("popularity") or 0.0)))
+            break
+        if best is None:
+            return None
+        resolved_id = int(best.get("id") or 0)
+    if resolved_id <= 0:
+        return None
+
+    details = await _fetch_title_details(kind, resolved_id, headers, base_params)
+    if details is None or details.get("adult"):
+        return None
+
+    res_title = str(details.get("name" if kind == "tv" else "title") or clean).strip()
+    raw_runtime = details.get("runtime")
+    runtime_min = (
+        0 if kind == "tv" or not isinstance(raw_runtime, (int, float)) or raw_runtime <= 0 else int(raw_runtime)
+    )
+    director = "" if kind == "tv" else _join_directors((details.get("credits") or {}).get("crew"))
+    return TitleLookup(
+        tmdb_id=resolved_id,
+        title=res_title,
+        year=_item_year(details, kind),
+        runtime_min=runtime_min,
+        director=director,
+        overview=str(details.get("overview") or "").strip(),
+        poster=_clean_tmdb_filename(details.get("poster_path")) or "",
+        backdrop=_clean_tmdb_filename(details.get("backdrop_path")) or "",
+    )
 
 
 async def lookup_movie_poster(title: str, year: int) -> str | None:
@@ -514,19 +667,11 @@ async def lookup_movie_poster(title: str, year: int) -> str | None:
             raise TmdbLookupError(type(exc).__name__) from exc
         matches = [
             item
-            for item in results
-            if isinstance(item, dict)
-            and not item.get("adult")
-            and _clean_tmdb_filename(item.get("poster_path"))
-            and wanted
-            in {
-                _normalize_match_str(str(item.get("title") or "")),
-                _normalize_match_str(str(item.get("original_title") or "")),
-            }
-            and abs(_release_year(item) - year) <= 1
+            for item in _exact_matches(results, wanted, year, "movie")
+            if _clean_tmdb_filename(item.get("poster_path"))
         ]
         if matches:
-            best = max(matches, key=lambda i: (_release_year(i) == year, float(i.get("popularity") or 0.0)))
+            best = max(matches, key=lambda i: (_item_year(i, "movie") == year, float(i.get("popularity") or 0.0)))
             return _clean_tmdb_filename(best.get("poster_path"))
     return None
 
@@ -539,7 +684,7 @@ async def fetch_tmdb_image(filename: str, size: str = "w780") -> tuple[bytes, st
     """Fetch and cache a TMDB poster/backdrop image via same-origin proxy."""
     clean_file = (filename or "").strip()
     clean_size = (size or "w780").strip()
-    if not is_valid_tmdb_filename(clean_file) or clean_size not in _ALLOWED_IMAGE_SIZES:
+    if not is_valid_tmdb_filename(clean_file) or clean_size not in ALLOWED_IMAGE_SIZES:
         return None
 
     cache_key = (clean_size, clean_file)

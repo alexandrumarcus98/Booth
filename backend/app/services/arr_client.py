@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+from datetime import UTC, datetime
 from typing import Any
 
 from backend.app.config import settings
@@ -86,6 +87,23 @@ def _build_lookup_candidates(
 _TMDB_POSTER_RE = re.compile(
     r"^https://image\.tmdb\.org/t/p/[^/]+/([A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp))$", re.IGNORECASE
 )
+
+
+def iso_to_epoch(value: Any) -> float:
+    """Convert an ISO-8601 timestamp to Unix seconds; dates before 1970 and invalid values return 0.0."""
+    if not isinstance(value, str):
+        return 0.0
+    raw = value.strip()
+    if not raw:
+        return 0.0
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        ts = dt.timestamp()
+    except TypeError, ValueError, OverflowError:
+        return 0.0
+    return ts if ts >= 0 else 0.0
 
 
 def tmdb_poster_proxy_url(images: Any) -> str | None:
@@ -296,18 +314,24 @@ class ArrClient:
                         }
 
                 results = []
+                is_whisparr = self.name.lower() == "whisparr"
                 for it in items:
                     if used_series:
                         stats = it.get("statistics") or {}
                         ep_count = int(stats.get("episodeFileCount") or 0)
+                        episode_count = ep_count if ep_count > 0 else int(stats.get("totalEpisodeCount") or 0)
+                        added_at = iso_to_epoch(it.get("added"))
                         file_path = series_path_map.get(it.get("id"), "") if ep_count > 0 else ""
                         has_file = bool(ep_count > 0 or file_path)
                         size_bytes = int(stats.get("sizeOnDisk") or it.get("sizeOnDisk") or 0)
                     else:
                         movie_file = it.get("movieFile") or {}
+                        episode_count = 0
+                        added_at = iso_to_epoch(movie_file.get("dateAdded")) or iso_to_epoch(it.get("added"))
                         file_path = str(movie_file.get("path") or "")
                         has_file = bool(it.get("hasFile") or file_path)
                         size_bytes = int(it.get("sizeOnDisk") or movie_file.get("size") or 0)
+                    tmdb_id = 0 if is_whisparr else int(it.get("tmdbId") or 0)
                     results.append(
                         {
                             "title": it.get("title", ""),
@@ -318,9 +342,10 @@ class ArrClient:
                             "monitored": it.get("monitored", True),
                             "file_path": file_path,
                             "size_bytes": size_bytes,
-                            "poster_url": (
-                                None if self.name.lower() == "whisparr" else tmdb_poster_proxy_url(it.get("images"))
-                            ),
+                            "added_at": added_at,
+                            "episode_count": episode_count,
+                            "tmdb_id": tmdb_id,
+                            "poster_url": (None if is_whisparr else tmdb_poster_proxy_url(it.get("images"))),
                         }
                     )
                 return True, results

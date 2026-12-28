@@ -243,3 +243,42 @@ async def test_media_preview_auth_caching_adult_guard_and_image_proxy(monkeypatc
             assert calls == []
     finally:
         await mock_client.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("size", "expected_status"),
+    [
+        ("w342", 200),
+        ("w780", 200),
+        ("w1280", 200),
+        ("original", 404),
+        ("w500", 404),
+        ("../w780", 404),
+    ],
+)
+async def test_image_route_sizes(monkeypatch, size, expected_status):
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return httpx.Response(200, headers={"Content-Type": "image/jpeg"}, content=_fake_jpeg())
+
+    mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(tmdb_svc, "get_search_client", lambda: mock_client)
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            assert (
+                await client.post(
+                    "/api/auth/login",
+                    json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+                )
+            ).status_code == 200
+            res = await client.get("/api/media/preview/img/frame01.jpg", params={"size": size})
+            assert res.status_code == expected_status
+            if expected_status == 200:
+                assert len(calls) == 1
+            else:
+                assert calls == []
+    finally:
+        await mock_client.aclose()

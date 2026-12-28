@@ -32,6 +32,7 @@ from backend.app.routers import (
     search,
     stream,
     telemetry,
+    title,
     vault,
     vault_covers,
 )
@@ -225,6 +226,7 @@ app.include_router(search.router)
 app.include_router(grab.router)
 app.include_router(queue.router)
 app.include_router(library.router)
+app.include_router(title.router)
 app.include_router(media_preview.router)
 app.include_router(public_media.router)
 app.include_router(subtitles_router.router)
@@ -379,6 +381,12 @@ async def serve_reset_password():
     include_in_schema=False,
 )
 @app.api_route(
+    "/title/{title_id}",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+@app.api_route(
     "/downloads",
     methods=["GET", "HEAD"],
     response_class=HTMLResponse,
@@ -402,7 +410,8 @@ async def serve_reset_password():
     response_class=HTMLResponse,
     include_in_schema=False,
 )
-async def serve_index():
+async def serve_index(title_id: str = ""):
+    del title_id
     spa_index = static_dir / "app" / "index.html"
     if spa_index.exists():
         return FileResponse(spa_index, headers={"Cache-Control": "no-cache"})

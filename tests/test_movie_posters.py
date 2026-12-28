@@ -207,8 +207,8 @@ async def test_library_sync_step_fills_posters_from_the_live_queue(monkeypatch):
 @respx.mock
 async def test_library_endpoint_returns_saved_posters(monkeypatch):
     from backend.app.main import app
-    from backend.app.routers import library as library_router
     from backend.app.security import get_current_session
+    from backend.app.services import library_view
 
     _mock_search([_hit("Dune", 2021, "/dune.jpg")])
     torrents = [_torrent("Dune.2021.1080p")]
@@ -217,7 +217,7 @@ async def test_library_endpoint_returns_saved_posters(monkeypatch):
     async def queue(filter_status="all", force_refresh=False):
         return True, torrents
 
-    monkeypatch.setattr(library_router.qb_client, "get_queue_with_status", queue)
+    monkeypatch.setattr(library_view.qb_client, "get_queue_with_status", queue)
     token = create_session_token("u1", role="user", vault_unlocked=False)
     app.dependency_overrides[get_current_session] = lambda: {"sub": "u1", "role": "user", "vault_unlocked": False}
     try:

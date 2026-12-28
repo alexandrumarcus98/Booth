@@ -392,6 +392,12 @@ class TorrentQueueItem(BaseModel):
     streaming: bool = False
     # Set when the files look unsafe (a program posing as, or next to, a video).
     file_warning: str | None = None
+    # Matched library/direct title metadata (additive).
+    title_id: str | None = None
+    title: str | None = None
+    year: int | None = None
+    poster_url: str | None = None
+    colour: str | None = None
 
 
 class QueueActionRequest(BaseModel):
@@ -542,6 +548,39 @@ class LibraryOverviewResponse(BaseModel):
     total_movies: int = 0
     total_shows: int = 0
     total_adult: int = 0
+
+
+class TitleCopy(BaseModel):
+    play_id: str
+    resolution: str | None = None
+    source: str | None = None
+    size_bytes: int = 0
+    state: Literal["ready", "downloading"]
+    download_pct: int | None = None
+    file_warning: str | None = None
+
+
+class TitleResponse(BaseModel):
+    title_id: str
+    kind: Literal["movie", "tv", "adult"]
+    title: str
+    year: int | None = None
+    runtime_min: int | None = None
+    director: str | None = None
+    overview: str | None = None
+    poster_url: str | None = None
+    backdrop_url: str | None = None
+    colour: str
+    episode_count: int | None = None
+    first_episode_only: bool = False
+    added_at: float | None = None
+    state: Literal["ready", "downloading", "missing"]
+    download_pct: int | None = None
+    play_id: str | None = None
+    position_seconds: float = 0.0
+    duration_seconds: float = 0.0
+    completed: bool = False
+    copies: list[TitleCopy] = Field(default_factory=list)
 
 
 class SearchLogItem(BaseModel):

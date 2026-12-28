@@ -3062,11 +3062,273 @@
         "title": "TelemetryResponse",
         "type": "object"
       },
+      "TitleCopy": {
+        "properties": {
+          "download_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Download Pct"
+          },
+          "file_warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Warning"
+          },
+          "play_id": {
+            "title": "Play Id",
+            "type": "string"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "size_bytes": {
+            "default": 0,
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "downloading"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "play_id",
+          "state"
+        ],
+        "title": "TitleCopy",
+        "type": "object"
+      },
+      "TitleResponse": {
+        "properties": {
+          "added_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added At"
+          },
+          "backdrop_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backdrop Url"
+          },
+          "colour": {
+            "title": "Colour",
+            "type": "string"
+          },
+          "completed": {
+            "default": false,
+            "title": "Completed",
+            "type": "boolean"
+          },
+          "copies": {
+            "items": {
+              "$ref": "#/components/schemas/TitleCopy"
+            },
+            "title": "Copies",
+            "type": "array"
+          },
+          "director": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Director"
+          },
+          "download_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Download Pct"
+          },
+          "duration_seconds": {
+            "default": 0.0,
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "episode_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode Count"
+          },
+          "first_episode_only": {
+            "default": false,
+            "title": "First Episode Only",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "tv",
+              "adult"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "overview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overview"
+          },
+          "play_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Play Id"
+          },
+          "position_seconds": {
+            "default": 0.0,
+            "title": "Position Seconds",
+            "type": "number"
+          },
+          "poster_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster Url"
+          },
+          "runtime_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Min"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "downloading",
+              "missing"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "title_id": {
+            "title": "Title Id",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "title_id",
+          "kind",
+          "title",
+          "colour",
+          "state"
+        ],
+        "title": "TitleResponse",
+        "type": "object"
+      },
       "TorrentQueueItem": {
         "properties": {
           "category": {
             "title": "Category",
             "type": "string"
+          },
+          "colour": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour"
           },
           "download_speed": {
             "title": "Download Speed",
@@ -3107,6 +3369,17 @@
             "title": "Peers",
             "type": "integer"
           },
+          "poster_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster Url"
+          },
           "progress": {
             "title": "Progress",
             "type": "number"
@@ -3132,6 +3405,28 @@
             "title": "Streaming",
             "type": "boolean"
           },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "title_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Id"
+          },
           "upload_speed": {
             "title": "Upload Speed",
             "type": "integer"
@@ -3139,6 +3434,17 @@
           "upload_speed_formatted": {
             "title": "Upload Speed Formatted",
             "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
           }
         },
         "required": [
@@ -4388,7 +4694,7 @@
     },
     "/api/media/preview/img/{filename}": {
       "get": {
-        "description": "Same-origin authenticated proxy for TMDB posters (w342) and still backdrops (w780).",
+        "description": "Same-origin authenticated proxy for TMDB posters (w342) and still backdrops (w780, w1280).",
         "operationId": "get_media_preview_image",
         "parameters": [
           {
@@ -6036,6 +6342,49 @@
         "summary": "Get Telemetry Status",
         "tags": [
           "Live Seedbox Telemetry"
+        ]
+      }
+    },
+    "/api/title/{title_id}": {
+      "get": {
+        "description": "Return one title's saved facts, colour, progress, and playable copies.",
+        "operationId": "get_title",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "title_id",
+            "required": true,
+            "schema": {
+              "title": "Title Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitleResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Title",
+        "tags": [
+          "Titles"
         ]
       }
     },

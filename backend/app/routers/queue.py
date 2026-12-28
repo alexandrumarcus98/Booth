@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import Depends, HTTPException, Request, status
 
 from backend.app.routers._access import user_router
@@ -7,6 +9,7 @@ from backend.app.security import (
     get_current_session,
     require_admin,
 )
+from backend.app.services.library_view import TitleRef, match_torrents
 from backend.app.services.qbittorrent import (
     format_bytes,
     format_eta,
@@ -23,6 +26,7 @@ from backend.app.services.upstream_types import QBitTorrentInfo
 
 __all__ = ["_TORRENT_HASH_RE", "qb_client", "router"]
 
+logger = logging.getLogger("muuvies.queue")
 router = user_router(prefix="/api/queue", tags=["Download Queue"])
 
 
@@ -37,6 +41,11 @@ async def get_download_queue(
 ):
     visible_torrents = await _get_visible_torrents(session)
     warnings = await queue_warnings(visible_torrents)
+    refs: dict[str, TitleRef] = {}
+    try:
+        refs = await match_torrents(visible_torrents)
+    except Exception as exc:
+        logger.debug("Queue title matching skipped: %s", type(exc).__name__)
 
     items = []
     for t in visible_torrents:
@@ -47,10 +56,12 @@ async def get_download_queue(
         dl_speed = t.get("dlspeed", 0)
         up_speed = t.get("upspeed", 0)
         eta = t.get("eta", 8640000)
+        t_hash = t.get("hash", "")
+        ref = refs.get(t_hash.strip().lower())
 
         items.append(
             TorrentQueueItem(
-                hash=t.get("hash", ""),
+                hash=t_hash,
                 name=t.get("name", "Unknown"),
                 size=size,
                 size_formatted=format_bytes(size),
@@ -66,7 +77,12 @@ async def get_download_queue(
                 seeds=t.get("num_seeds", 0),
                 peers=t.get("num_leechs", 0),
                 streaming=bool(t.get("seq_dl")) and bool(t.get("f_l_piece_prio")),
-                file_warning=warnings.get(t.get("hash", "")),
+                file_warning=warnings.get(t_hash),
+                title_id=ref.title_id if ref else None,
+                title=ref.title if ref else None,
+                year=ref.year if ref else None,
+                poster_url=ref.poster_url if ref else None,
+                colour=ref.colour if ref else None,
             )
         )
 

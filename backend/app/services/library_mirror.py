@@ -8,7 +8,8 @@ import json
 import logging
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import bindparam, text
@@ -28,6 +29,11 @@ from backend.app.services.arr_client import (
 )
 from backend.app.services.qbittorrent import qb_client
 from backend.app.services.search_scoring import _normalize_title
+from backend.app.services.title_facts import (
+    TITLE_FACTS_DDL,
+    refresh_title_colours,
+    refresh_title_facts,
+)
 from backend.app.services.tmdb import (
     TmdbLookupError,
     is_blocked_adult_query,
@@ -137,6 +143,12 @@ async def ensure_library_mirror_schema(force: bool = False) -> None:
             await conn.execute(text("ALTER TABLE library_items ADD COLUMN size_bytes BIGINT DEFAULT 0"))
         if "poster_url" not in cols:
             await conn.execute(text("ALTER TABLE library_items ADD COLUMN poster_url TEXT DEFAULT ''"))
+        if "added_at" not in cols:
+            await conn.execute(text("ALTER TABLE library_items ADD COLUMN added_at REAL DEFAULT 0"))
+        if "episode_count" not in cols:
+            await conn.execute(text("ALTER TABLE library_items ADD COLUMN episode_count INTEGER DEFAULT 0"))
+        if "tmdb_id" not in cols:
+            await conn.execute(text("ALTER TABLE library_items ADD COLUMN tmdb_id INTEGER DEFAULT 0"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_library_items_service ON library_items (service)"))
         # TMDB answers for movies downloaded without Radarr. An empty filename means "not found".
         await conn.execute(
@@ -152,6 +164,8 @@ async def ensure_library_mirror_schema(force: bool = False) -> None:
                 """
             )
         )
+        for ddl in TITLE_FACTS_DDL:
+            await conn.execute(text(ddl))
         await conn.execute(
             text(
                 """
@@ -226,6 +240,9 @@ async def replace_service_library_items(service: str, items: list[dict[str, Any]
                 "file_path": str(it.get("file_path") or ""),
                 "size_bytes": int(size_val or 0),
                 "poster_url": str(it.get("poster_url") or ""),
+                "added_at": float(it.get("added_at") or 0.0),
+                "episode_count": int(it.get("episode_count") or 0),
+                "tmdb_id": int(it.get("tmdb_id") or 0),
                 "updated_at": now,
             }
         )
@@ -238,10 +255,12 @@ async def replace_service_library_items(service: str, items: list[dict[str, Any]
                     """
                     INSERT OR REPLACE INTO library_items
                         (service, external_id, title, clean_title, year, has_file,
-                         monitored, file_path, size_bytes, poster_url, updated_at)
+                         monitored, file_path, size_bytes, poster_url,
+                         added_at, episode_count, tmdb_id, updated_at)
                     VALUES
                         (:service, :external_id, :title, :clean_title, :year, :has_file,
-                         :monitored, :file_path, :size_bytes, :poster_url, :updated_at)
+                         :monitored, :file_path, :size_bytes, :poster_url,
+                         :added_at, :episode_count, :tmdb_id, :updated_at)
                     """
                 ),
                 rows,
@@ -402,7 +421,8 @@ async def get_library_overview_from_mirror(
     allowed_services = ["radarr", "sonarr", "whisparr"] if vault_unlocked else ["radarr", "sonarr"]
     mirror_sql = text(
         """
-        SELECT service, external_id, title, clean_title, year, has_file, monitored, poster_url
+        SELECT service, external_id, title, clean_title, year, has_file, monitored,
+               poster_url, added_at, episode_count, tmdb_id
         FROM library_items
         WHERE service IN :services
         ORDER BY title ASC
@@ -425,7 +445,19 @@ async def get_library_overview_from_mirror(
     shows: list[dict[str, Any]] = []
     adult: list[dict[str, Any]] = []
 
-    for svc, ext_id, title, clean_title, year, has_file, monitored, poster_url in rows:
+    for (
+        svc,
+        ext_id,
+        title,
+        clean_title,
+        year,
+        has_file,
+        monitored,
+        poster_url,
+        added_at,
+        episode_count,
+        tmdb_id,
+    ) in rows:
         item = {
             "id": ext_id,
             "title": title,
@@ -434,6 +466,9 @@ async def get_library_overview_from_mirror(
             "has_file": bool(has_file),
             "monitored": bool(monitored),
             "poster_url": poster_url or None,
+            "added_at": float(added_at or 0.0),
+            "episode_count": int(episode_count or 0),
+            "tmdb_id": int(tmdb_id or 0),
         }
         if svc == "radarr":
             movies.append(item)
@@ -528,6 +563,59 @@ def _find_matching_entry(bucket: list[dict[str, Any]], key: str, year: int | Non
     return None
 
 
+@dataclass(frozen=True)
+class TorrentTitle:
+    hash: str
+    kind: str  # "movie" | "tv" | "adult"
+    title: str
+    match_key: str
+    year: int | None
+    resolution: str | None
+    progress: float
+    added_at: float
+
+
+def describe_torrent(raw: Mapping[str, Any]) -> TorrentTitle | None:
+    """Parse a qBittorrent entry into a normalized TorrentTitle, or None if ignored."""
+    t_hash = str(raw.get("hash") or "").strip().lower()
+    raw_name = str(raw.get("name") or "").strip()
+    if not t_hash or not raw_name:
+        return None
+    is_adult = is_adult_torrent(dict(raw))
+    cat = str(raw.get("category") or "").strip().lower()
+    if not is_adult and cat and _NON_MEDIA_CAT_RE.search(cat):
+        return None
+    year, res = _extract_year_and_res(raw_name)
+    display_title = _clean_torrent_display_title(raw_name)
+    match_key = _base_match_key(display_title)
+    try:
+        progress = float(raw.get("progress") or 0.0)
+    except TypeError, ValueError:
+        progress = 0.0
+    progress = max(0.0, min(1.0, progress))
+    try:
+        added_raw = float(raw.get("added_on") or 0.0)
+    except TypeError, ValueError:
+        added_raw = 0.0
+    added_at = added_raw if added_raw > 0 else 0.0
+    if is_adult:
+        kind = "adult"
+    elif bool(_TV_CAT_RE.search(cat)) or bool(_TV_EPISODE_RE.search(raw_name)):
+        kind = "tv"
+    else:
+        kind = "movie"
+    return TorrentTitle(
+        hash=t_hash,
+        kind=kind,
+        title=display_title,
+        match_key=match_key,
+        year=year,
+        resolution=res,
+        progress=progress,
+        added_at=added_at,
+    )
+
+
 def merge_qbit_torrents_into_library(
     overview: dict[str, Any],
     torrents: Sequence[Any],
@@ -541,7 +629,9 @@ def merge_qbit_torrents_into_library(
       so `Avatar` never hides `Avatar: The Way of Water`.
     - When an *arr entry is missing (`has_file: False`) and a direct `qb:` copy is
       finished (`has_file: True`), prefers the finished playable copy while keeping
-      any existing *arr `poster_url`.
+      any existing *arr `poster_url`, `tmdb_id` and `episode_count`.
+    - When an *arr entry has no file and its matching torrent is unfinished, notes
+      `download_id` and `download_pct` on the *arr entry.
     - Enforces strict Adult Vault isolation: torrents matching `is_adult_torrent`
       are never returned when `vault_unlocked` is False.
     """
@@ -568,95 +658,58 @@ def merge_qbit_torrents_into_library(
             merged_entry = dict(candidate)
             if existing.get("poster_url"):
                 merged_entry["poster_url"] = existing["poster_url"]
+            if existing.get("tmdb_id"):
+                merged_entry["tmdb_id"] = existing["tmdb_id"]
+            if existing.get("episode_count"):
+                merged_entry["episode_count"] = existing["episode_count"]
+            if not merged_entry.get("year") and existing.get("year"):
+                merged_entry["year"] = existing["year"]
+            if existing.get("title"):
+                merged_entry["title"] = existing["title"]
             bucket[match_idx] = merged_entry
+            seen_ids.add(item_id)
+        elif not existing_has_file and not cand_has_file and "progress_pct" not in existing:
+            cand_pct = int(candidate.get("progress_pct") or 0)
+            if "download_pct" not in existing or cand_pct > int(existing.get("download_pct") or 0):
+                existing["download_id"] = candidate["id"]
+                existing["download_pct"] = cand_pct
             seen_ids.add(item_id)
 
     for raw in torrents:
-        if not isinstance(raw, dict):
+        if not isinstance(raw, Mapping):
             continue
-        t_hash = str(raw.get("hash") or "").strip().lower()
-        raw_name = str(raw.get("name") or "").strip()
-        if not t_hash or not raw_name:
+        desc = describe_torrent(raw)
+        if desc is None:
             continue
-        item_id = f"qb:{t_hash}"
+        item_id = f"qb:{desc.hash}"
         if item_id in seen_ids:
             continue
-
-        is_adult = is_adult_torrent(raw)
-        if is_adult and not vault_unlocked:
+        if desc.kind == "adult" and not vault_unlocked:
             continue
 
-        cat = str(raw.get("category") or "").strip().lower()
-        if not is_adult and cat and _NON_MEDIA_CAT_RE.search(cat):
-            continue
-
-        year, res = _extract_year_and_res(raw_name)
-        display_title = _clean_torrent_display_title(raw_name)
-        match_key = _base_match_key(display_title)
-        try:
-            progress = float(raw.get("progress") or 0.0)
-        except TypeError, ValueError:
-            progress = 0.0
-        progress = max(0.0, min(1.0, progress))
-        has_file = progress >= 0.999
-        progress_pct = 100 if has_file else round(progress * 100)
-
-        is_tv = not is_adult and (bool(_TV_CAT_RE.search(cat)) or bool(_TV_EPISODE_RE.search(raw_name)))
-        if is_adult:
-            _upsert(
-                adult,
-                {
-                    "id": item_id,
-                    "title": display_title,
-                    "clean_title": match_key,
-                    "year": year or 0,
-                    "type": "adult",
-                    "resolution": res,
-                    "has_file": has_file,
-                    "progress_pct": progress_pct,
-                    "monitored": False,
-                    "poster_url": None,
-                },
-                match_key,
-                year,
-            )
-        elif is_tv:
-            _upsert(
-                shows,
-                {
-                    "id": item_id,
-                    "title": display_title,
-                    "clean_title": match_key,
-                    "year": year or 0,
-                    "type": "tv",
-                    "resolution": res,
-                    "has_file": has_file,
-                    "progress_pct": progress_pct,
-                    "monitored": False,
-                    "poster_url": None,
-                },
-                match_key,
-                year,
-            )
+        has_file = desc.progress >= 0.999
+        progress_pct = 100 if has_file else round(desc.progress * 100)
+        candidate: dict[str, Any] = {
+            "id": item_id,
+            "title": desc.title,
+            "clean_title": desc.match_key,
+            "year": desc.year or 0,
+            "type": desc.kind,
+            "resolution": desc.resolution,
+            "has_file": has_file,
+            "progress_pct": progress_pct,
+            "monitored": False,
+            "poster_url": None,
+            "added_at": desc.added_at,
+            "episode_count": 0,
+            "tmdb_id": 0,
+        }
+        if desc.kind == "adult":
+            _upsert(adult, candidate, desc.match_key, desc.year)
+        elif desc.kind == "tv":
+            _upsert(shows, candidate, desc.match_key, desc.year)
         else:
-            # Movies category and uncategorised non-TV media torrents.
-            _upsert(
-                movies,
-                {
-                    "id": item_id,
-                    "title": display_title,
-                    "clean_title": match_key,
-                    "year": year or 0,
-                    "type": "movie",
-                    "resolution": res,
-                    "has_file": has_file,
-                    "progress_pct": progress_pct,
-                    "monitored": False,
-                    "poster_url": None,
-                },
-                match_key,
-                year,
-            )
+            _upsert(movies, candidate, desc.match_key, desc.year)
 
     return {
         "movies": movies,
@@ -1110,9 +1163,43 @@ async def _run_library_sync_step() -> None:
     counts = await sync_library_mirror()
     if counts:
         logger.info("Synced local SQLite FTS5 library mirror: %s", counts)
+    fact_items: list[tuple[str, dict[str, Any]]] = []
+    async with engine.connect() as conn:
+        rows = (
+            await conn.execute(
+                text(
+                    """
+                    SELECT service, title, year, tmdb_id
+                    FROM library_items
+                    WHERE service IN ('radarr', 'sonarr')
+                    """
+                )
+            )
+        ).fetchall()
+    for svc, title, year, tmdb_id in rows:
+        fact_items.append(
+            (
+                "tv" if svc == "sonarr" else "movie",
+                {"title": str(title or ""), "year": int(year or 0), "tmdb_id": int(tmdb_id or 0)},
+            )
+        )
     ok, torrents = await qb_client.get_queue_with_status(filter_status="all")
     if ok:
         await refresh_direct_movie_posters(torrents)
+        safe_torrents = [
+            t
+            for t in torrents
+            if isinstance(t, dict)
+            and not is_adult_torrent(t)
+            and not is_blocked_adult_query(str(t.get("name") or ""), str(t.get("category") or ""))
+        ]
+        direct = merge_qbit_torrents_into_library({}, safe_torrents)
+        for item in direct["movies"]:
+            fact_items.append(("movie", item))
+        for item in direct["shows"]:
+            fact_items.append(("tv", item))
+    await refresh_title_facts(fact_items)
+    await refresh_title_colours()
 
 
 async def run_library_sync_loop(interval_seconds: int = 600) -> None:
