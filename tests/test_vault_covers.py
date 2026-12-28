@@ -280,7 +280,7 @@ def fake_tools(monkeypatch):
     probe = b'{"streams":[{"width":3840,"height":1920}],"format":{"duration":"1000"}}'
     tools = SimpleNamespace(probe=probe, frames=[JPEG], calls=[])
 
-    async def run(args):
+    async def run(args, stdin=b""):
         tools.calls.append(args)
         if args[0] == "ffprobe":
             return tools.probe
@@ -369,6 +369,150 @@ async def test_real_frame_from_a_remote_file(tmp_path, monkeypatch, name):
     assert data is not None
     assert data[:3] == b"\xff\xd8\xff"
     assert 2000 < len(data) < 200_000
+
+
+# --- Photos from the torrent, used only when no frame can be made ----------
+
+
+def _photo(name: str, size: int = 300_000, progress: float = 1.0) -> dict:
+    return {"name": f"Root/{name}", "size": size, "progress": progress}
+
+
+@pytest.fixture
+def photos(job, monkeypatch):
+    """A torrent whose video gives no frame, plus the photo files qBittorrent lists for it."""
+    job.result = None
+    job.torrents = [_torrent(H1, save_path="/downloads", content_path="/downloads/Root")]
+    state = SimpleNamespace(files=[], read=[], content={}, listed=0)
+
+    async def listing(torrent_hash):
+        state.listed += 1
+        return state.files
+
+    async def read(path, max_bytes):
+        state.read.append(path)
+        found = state.content.get(path, JPEG)
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    async def shrink(data):
+        return data if data.startswith(b"\xff\xd8\xff") else None
+
+    monkeypatch.setattr(vc.qb_client, "get_torrent_files", listing)
+    monkeypatch.setattr(vc.streaming, "sftp_read_small_file", read)
+    monkeypatch.setattr(vc, "shrink_photo", shrink)
+    return state
+
+
+async def test_photo_is_not_looked_at_when_the_frame_works(job, photos):
+    job.result = JPEG
+    photos.files = [_photo("cover.jpg")]
+    await vc.run_cover_step()
+    assert vc.read_cover(H1) == JPEG
+    assert photos.listed == 0
+
+
+@pytest.mark.parametrize("failure", [None, RuntimeError("bad video")])
+async def test_photo_is_used_when_the_frame_fails(job, photos, failure):
+    job.result = failure
+    photos.files = [_photo("video.mp4", 10**9), _photo("a.jpg")]
+    await vc.run_cover_step()
+    assert vc.read_cover(H1) == JPEG
+    assert photos.read == ["/downloads/Root/a.jpg"]
+    assert len(_files()) == 1
+
+
+async def test_photo_is_used_when_the_torrent_has_no_video(job, photos, monkeypatch):
+    async def resolve(raw_path):
+        raise FileNotFoundError("no video")
+
+    monkeypatch.setattr(vc.subtitles, "resolve_media_file", resolve)
+    photos.files = [_photo("a.jpg")]
+    await vc.run_cover_step()
+    assert vc.read_cover(H1) == JPEG
+
+
+async def test_covers_are_tried_first_and_contact_sheets_last(photos):
+    names = ["contact.jpg", "02.jpg", "Screens/01.jpg", "10.png", "Folder-Cover.JPG"]
+    photos.files = [_photo(n) for n in names]
+    photos.content = {f"/downloads/Root/{n}": b"not an image" for n in names}
+    await vc.run_cover_step()
+    assert [p.removeprefix("/downloads/Root/") for p in photos.read] == ["Folder-Cover.JPG", "02.jpg", "10.png"]
+    assert vc.read_cover(H1) is None
+
+
+async def test_unsuitable_files_are_never_read(photos):
+    photos.files = [
+        _photo("icon.jpg", 5_000),
+        _photo("huge.jpg", 50_000_000),
+        _photo("partial.jpg", progress=0.5),
+        _photo("page.html"),
+        _photo("../../secret.jpg"),
+    ]
+    await vc.run_cover_step()
+    assert photos.read == []
+
+
+@pytest.mark.parametrize("error", [FileNotFoundError("gone"), asyncssh.SFTPPermissionDenied("denied")])
+async def test_unreadable_photo_moves_on_to_the_next(photos, error):
+    photos.files = [_photo("a.jpg"), _photo("b.jpg")]
+    photos.content = {"/downloads/Root/a.jpg": error}
+    await vc.run_cover_step()
+    assert vc.read_cover(H1) == JPEG
+
+
+async def test_lost_seedbox_during_the_photo_step_does_not_blame_the_file(photos):
+    photos.files = [_photo("a.jpg")]
+    photos.content = {"/downloads/Root/a.jpg": ConnectionError("seedbox down")}
+    await vc.run_cover_step()
+    assert _files() == []
+
+
+async def test_photo_step_logs_no_names(photos, caplog):
+    caplog.set_level("DEBUG")
+    photos.files = [_photo("Studio-Title-cover.jpg")]
+    photos.content = {"/downloads/Root/Studio-Title-cover.jpg": FileNotFoundError("Studio-Title-cover.jpg")}
+    await vc.run_cover_step()
+    ours = " ".join(r.getMessage() for r in caplog.records if r.name == "muuvies.vault_covers")
+    assert ours
+    assert not re.search(r"Studio|downloads|Root|a{40}", ours)
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "ok"),
+    [(1200, 1800, True), (6000, 4000, True), (200, 300, False), (2400, 300, False), (20000, 20000, False)],
+)
+async def test_photo_must_have_a_sensible_shape(fake_tools, width, height, ok):
+    fake_tools.probe = b'{"streams":[{"width":%d,"height":%d}]}' % (width, height)
+    assert (await vc.shrink_photo(JPEG) is not None) is ok
+    assert len([c for c in fake_tools.calls if c[0] == "ffmpeg"]) == int(ok)
+
+
+async def test_file_that_only_claims_to_be_a_photo_never_reaches_the_tools(fake_tools):
+    assert await vc.shrink_photo(b"#EXTM3U\nhttp://example.com/x\n" * 20) is None
+    assert fake_tools.calls == []
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg is not installed")
+@pytest.mark.parametrize("ext", ["jpg", "png", "webp"])
+async def test_real_photo_is_shrunk_to_a_small_jpeg(tmp_path, ext):
+    photo = tmp_path / f"p.{ext}"
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1600x2400", "-frames:v", "1",
+        str(photo),
+    )  # fmt: skip
+    assert await proc.wait() == 0
+    data = await vc.shrink_photo(photo.read_bytes())
+    assert data is not None
+    small = tmp_path / "small.jpg"
+    small.write_bytes(data)
+    probe = await asyncio.create_subprocess_exec(
+        "ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height", "-of", "csv=p=0", str(small),
+        stdout=asyncio.subprocess.PIPE,
+    )  # fmt: skip
+    out, _ = await probe.communicate()
+    assert out.decode().strip() == "mjpeg,720,1080"
 
 
 # --- HTTP ------------------------------------------------------------------

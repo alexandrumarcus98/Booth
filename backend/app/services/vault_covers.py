@@ -1,8 +1,9 @@
 """Adult Vault covers: one saved video frame for each finished adult torrent.
 
 A background job reads a few seconds of video from the seedbox, saves one small JPEG under
-DATA_DIR/covers, and the Vault-only route in routers/vault_covers.py serves it. Nothing is
-looked up online, and file names and logs never contain titles or torrent hashes.
+DATA_DIR/covers, and the Vault-only route in routers/vault_covers.py serves it. When a video
+gives no frame, a photo from the same torrent is used instead. Nothing is looked up online,
+and file names and logs never contain titles or torrent hashes.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import hmac
 import json
 import logging
 import os
+import posixpath
 import re
 import secrets
 import time
@@ -40,6 +42,17 @@ _FRAME_POSITIONS = (0.10, 0.25, 0.40)
 # A 720px JPEG below this size is close to a single flat colour (fade, black intro).
 _DETAILED_FRAME_BYTES = 4000
 _RETRY_SECONDS = (86400, 7 * 86400)
+
+_MAX_PHOTOS_TRIED = 3
+# Smaller files are icons and banners.
+_MIN_PHOTO_BYTES = 20 * 1024
+_MAX_PHOTO_BYTES = 8 * 1024 * 1024
+_MIN_PHOTO_SIDE = 300
+_MAX_PHOTO_PIXELS = 50_000_000
+_PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
+_PHOTO_FORMATS = {"image/jpeg": "jpeg_pipe", "image/png": "png_pipe", "image/webp": "webp_pipe"}
+_COVER_WORDS_RE = re.compile(r"cover|poster|front", re.IGNORECASE)
+_POOR_COVER_WORDS_RE = re.compile(r"contact|sheet|thumb|screen|preview|banner|logo", re.IGNORECASE)
 
 _HASH_RE = re.compile(r"[0-9a-f]{40}")
 # If the container runs out of memory, the kernel should stop the video tool and not the app.
@@ -219,7 +232,7 @@ class OneFileServer:
                 await writer.drain()
 
 
-async def _run_tool(args: list[str]) -> bytes:
+async def _run_tool(args: list[str], stdin: bytes = b"") -> bytes:
     """Run ffprobe/ffmpeg and return stdout. The process never outlives this call."""
     proc = await asyncio.create_subprocess_exec(
         "sh",
@@ -227,12 +240,12 @@ async def _run_tool(args: list[str]) -> bytes:
         _TOOL_WRAPPER,
         "sh",
         *args,
-        stdin=asyncio.subprocess.DEVNULL,
+        stdin=asyncio.subprocess.PIPE if stdin else asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
     )
     try:
-        out, _ = await proc.communicate()
+        out, _ = await proc.communicate(stdin or None)
     finally:
         if proc.returncode is None:
             with contextlib.suppress(ProcessLookupError):
@@ -294,6 +307,63 @@ async def extract_frame(media: subtitles.MediaFile, side_by_side: bool = False) 
 
 
 # ---------------------------------------------------------------------------
+# Photos from the torrent (backup)
+# ---------------------------------------------------------------------------
+
+
+async def shrink_photo(data: bytes) -> bytes | None:
+    """Return a photo as a small JPEG, or None if it isn't a normal photo."""
+    image_format = _PHOTO_FORMATS.get(sniff_image_mime(data) or "")
+    if image_format is None:
+        return None
+    source = ["-protocol_whitelist", "pipe", "-f", image_format, "-i", "pipe:0"]
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(EXTRACT_TIMEOUT_SECONDS):
+            options = "-v error -threads 1 -select_streams v:0 -show_entries stream=width,height -of json"
+            probe = json.loads(await _run_tool(["ffprobe", *options.split(), *source], data) or b"{}")
+            stream = (probe.get("streams") or [{}])[0]
+            short, long = sorted((int(stream.get("width") or 0), int(stream.get("height") or 0)))
+            # Check the size before decoding: a small file can hold a huge image.
+            if short < _MIN_PHOTO_SIDE or long > 3 * short or short * long > _MAX_PHOTO_PIXELS:
+                return None
+            encode = "-frames:v 1 -vf scale=720:-2 -threads 1 -pix_fmt yuvj420p -q:v 5 -f mjpeg pipe:1"
+            small = await _run_tool(["ffmpeg", "-v", "error", "-threads", "1", *source, *encode.split()], data)
+            if len(small) <= MAX_COVER_BYTES and sniff_image_mime(small) == "image/jpeg":
+                return small
+    return None
+
+
+def _photo_paths(torrent: Any, files: list[dict[str, Any]]) -> list[str]:
+    """Seedbox paths of the photos most likely to be a cover, best first."""
+    save_path = str(torrent.get("save_path") or "")
+    ranked: list[tuple[int, str]] = []
+    for entry in files:
+        name = str(entry.get("name") or "")
+        if not name.lower().endswith(_PHOTO_EXTENSIONS) or {"", ".."} & set(name.split("/")):
+            continue
+        if not _MIN_PHOTO_BYTES <= int(entry.get("size") or 0) <= _MAX_PHOTO_BYTES:
+            continue
+        if float(entry.get("progress") or 0) < 1:
+            continue
+        inside = name.partition("/")[2] or name  # the top folder is the release name
+        rank = 2 if _POOR_COVER_WORDS_RE.search(inside) else 0 if _COVER_WORDS_RE.search(inside) else 1
+        ranked.append((rank, name))
+    return [posixpath.join(save_path, name) for _, name in sorted(ranked)] if save_path else []
+
+
+async def _photo_from_torrent(torrent_hash: str, torrent: Any) -> bytes | None:
+    paths = _photo_paths(torrent, await qb_client.get_torrent_files(torrent_hash))
+    for path in paths[:_MAX_PHOTOS_TRIED]:
+        try:
+            data = await streaming.sftp_read_small_file(path, _MAX_PHOTO_BYTES)
+        except FileNotFoundError, asyncssh.SFTPPermissionDenied:
+            continue
+        if data and (small := await shrink_photo(data)):
+            return small
+    return None
+
+
+# ---------------------------------------------------------------------------
 # Background job
 # ---------------------------------------------------------------------------
 
@@ -310,6 +380,8 @@ async def _make_cover(torrent_hash: str, torrent: Any) -> bool:
             data = await extract_frame(media, side_by_side=bool(_RES_VR_RE.search(str(torrent.get("name") or ""))))
         except Exception as exc:
             logger.info("Vault cover extraction failed: %s", type(exc).__name__)
+    if data is None:
+        data = await _photo_from_torrent(torrent_hash, torrent)
     if data is None:
         await asyncio.to_thread(_record_failure, torrent_hash)
         return False
