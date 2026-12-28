@@ -6,21 +6,28 @@ import time
 
 import httpx
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from backend.app.config import settings
-from backend.app.database import engine, init_db
+from backend.app.database import AsyncSessionLocal, engine, init_db
 from backend.app.main import app
+from backend.app.models import User
 from backend.app.routers import queue as queue_router
 from backend.app.security import create_session_token, get_current_session
 from backend.app.services import library_mirror as lm
 from backend.app.services import library_view as lv
 from backend.app.services.title_colours import SET_COLOURS, set_colour
 
+_ADMIN_VER = 1
+
 
 @pytest.fixture(autouse=True)
 async def _clean_tables(monkeypatch):
+    global _ADMIN_VER
     await init_db()
+    async with AsyncSessionLocal() as db:
+        admin = (await db.execute(select(User).where(User.username == settings.ADMIN_USERNAME))).scalars().first()
+        _ADMIN_VER = int(getattr(admin, "token_version", 1) or 1) if admin is not None else 1
     await lm.ensure_library_mirror_schema(force=True)
     async with engine.begin() as conn:
         await conn.execute(text("DELETE FROM library_items"))
@@ -134,7 +141,7 @@ async def test_unmatched_torrent_keeps_its_file_name(monkeypatch):
         return [_torrent(h, raw_name)]
 
     monkeypatch.setattr(queue_router, "get_visible_torrents", fake_visible)
-    token = create_session_token(settings.ADMIN_USERNAME, role="admin", vault_unlocked=False)
+    token = create_session_token(settings.ADMIN_USERNAME, role="admin", vault_unlocked=False, ver=_ADMIN_VER)
     app.dependency_overrides[get_current_session] = lambda: {
         "sub": settings.ADMIN_USERNAME,
         "role": "admin",
@@ -184,7 +191,9 @@ async def test_adult_torrent_vault_open_and_locked(monkeypatch):
 
     # Vault open
     vault_exp = int(time.time()) + 1800
-    open_tok = create_session_token(settings.ADMIN_USERNAME, role="admin", vault_unlocked=True, vault_exp=vault_exp)
+    open_tok = create_session_token(
+        settings.ADMIN_USERNAME, role="admin", vault_unlocked=True, vault_exp=vault_exp, ver=_ADMIN_VER
+    )
     app.dependency_overrides[get_current_session] = lambda: {
         "sub": settings.ADMIN_USERNAME,
         "role": "admin",
@@ -206,7 +215,7 @@ async def test_adult_torrent_vault_open_and_locked(monkeypatch):
     assert item["colour"] in SET_COLOURS
 
     # Vault locked
-    locked_tok = create_session_token(settings.ADMIN_USERNAME, role="admin", vault_unlocked=False)
+    locked_tok = create_session_token(settings.ADMIN_USERNAME, role="admin", vault_unlocked=False, ver=_ADMIN_VER)
     app.dependency_overrides[get_current_session] = lambda: {
         "sub": settings.ADMIN_USERNAME,
         "role": "admin",
@@ -233,7 +242,7 @@ async def test_queue_still_answers_when_matching_fails(monkeypatch):
 
     monkeypatch.setattr(queue_router, "get_visible_torrents", fake_visible)
     monkeypatch.setattr(queue_router, "match_torrents", boom)
-    token = create_session_token(settings.ADMIN_USERNAME, role="admin", vault_unlocked=False)
+    token = create_session_token(settings.ADMIN_USERNAME, role="admin", vault_unlocked=False, ver=_ADMIN_VER)
     app.dependency_overrides[get_current_session] = lambda: {
         "sub": settings.ADMIN_USERNAME,
         "role": "admin",

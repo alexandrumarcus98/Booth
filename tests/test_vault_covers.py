@@ -526,13 +526,13 @@ def _session(unlocked: bool) -> str:
 @pytest.fixture
 async def client(monkeypatch):
     from backend.app.main import app
-    from backend.app.routers import library as library_router
     from backend.app.security import get_current_session
+    from backend.app.services import library_view
 
     async def queue(filter_status="all", force_refresh=False):
         return True, [_torrent(H1), _torrent(H2)]
 
-    monkeypatch.setattr(library_router.qb_client, "get_queue_with_status", queue)
+    monkeypatch.setattr(library_view.qb_client, "get_queue_with_status", queue)
 
     def as_user(unlocked: bool) -> None:
         c.cookies.set(settings.COOKIE_NAME, _session(unlocked))

@@ -21,10 +21,16 @@ from backend.app.services import media_db
 from backend.app.services import title_page as tp
 from backend.app.services.title_colours import SET_COLOURS, set_colour
 
+_ADMIN_VER = 1
+
 
 @pytest.fixture(autouse=True)
 async def _clean_state(monkeypatch):
+    global _ADMIN_VER
     await init_db()
+    async with AsyncSessionLocal() as db:
+        admin = (await db.execute(select(User).where(User.username == settings.ADMIN_USERNAME))).scalars().first()
+        _ADMIN_VER = int(getattr(admin, "token_version", 1) or 1) if admin is not None else 1
     lm.reset_last_good_qbit_torrents()
     await lm.ensure_library_mirror_schema(force=True)
     async with engine.begin() as conn:
@@ -102,6 +108,7 @@ def _token(*, vault_unlocked: bool = False) -> str:
         role="admin",
         vault_unlocked=vault_unlocked,
         vault_exp=vault_exp,
+        ver=_ADMIN_VER,
     )
 
 
