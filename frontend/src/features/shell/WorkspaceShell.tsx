@@ -22,6 +22,7 @@ import {
   VaultModal,
 } from '@/features/vault';
 import { LoadingBar } from '@/components/ui';
+import { HouseDownloads } from '@/house/downloads/HouseDownloads';
 import { HouseHome } from '@/house/home/HouseHome';
 import { HouseLibrary } from '@/house/library/HouseLibrary';
 import { HouseSearch } from '@/house/search/HouseSearch';
@@ -505,16 +506,29 @@ export default function WorkspaceShell({
         />
       )}
 
-      {activeTab === 'downloads' && (
-        <DownloadsView
-          queue={queue}
-          loading={queueLoading}
-          telemetry={telemetry}
-          vaultUnlocked={vaultUnlocked}
-          onRefresh={() => void fetchTelemetryAndQueue()}
-          onOpenPlayer={handleOpenPlayer}
-        />
-      )}
+      {activeTab === 'downloads' &&
+        (isHouse ? (
+          <HouseDownloads
+            queue={queue}
+            loading={queueLoading}
+            telemetry={telemetry}
+            library={houseLibrary}
+            vaultUnlocked={vaultUnlocked}
+            onRefresh={() => void fetchTelemetryAndQueue()}
+            onOpenPlayer={handleOpenPlayer}
+            onOpenTitle={handleOpenTitle}
+            onOpenSearch={(q) => handleRunSearch(q ?? '')}
+          />
+        ) : (
+          <DownloadsView
+            queue={queue}
+            loading={queueLoading}
+            telemetry={telemetry}
+            vaultUnlocked={vaultUnlocked}
+            onRefresh={() => void fetchTelemetryAndQueue()}
+            onOpenPlayer={handleOpenPlayer}
+          />
+        ))}
 
       {activeTab === 'maintenance' && (
         <MaintenanceView
