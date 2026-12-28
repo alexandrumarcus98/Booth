@@ -12,7 +12,13 @@ from backend.app.ai_prompts import parse_release_attributes
 from backend.app.database import engine
 from backend.app.schemas import TitleCopy, TitleResponse
 from backend.app.services import media_db
-from backend.app.services.library_mirror import _find_matching_entry, describe_torrent
+from backend.app.services.library_mirror import (
+    _base_match_key,
+    _clean_torrent_display_title,
+    _find_matching_entry,
+    describe_torrent,
+    get_library_overview_from_mirror,
+)
 from backend.app.services.library_view import load_library_with_torrents, match_torrents
 from backend.app.services.queue_safety import queue_warnings
 from backend.app.services.title_colours import set_colour
@@ -23,6 +29,7 @@ from backend.app.services.vault_rules import is_adult_torrent
 _MAX_TITLE_ID_LEN = 128
 _TMDB_ID_RE = re.compile(r"^tmdb:(movie|tv):(\d+)$")
 _QB_ID_RE = re.compile(r"^qb:([0-9a-f]{40})$")
+_ARR_ID_RE = re.compile(r"^(radarr|sonarr):(\d+)$")
 _SAME_FILE_TOLERANCE = 0.02
 
 
@@ -101,6 +108,37 @@ def _resolve_qb_alias(
     if idx is None:
         return None
     return resolved_kind, bucket[idx]
+
+
+async def _resolve_arr_alias(
+    library: dict[str, Any],
+    title_id: str,
+) -> tuple[Literal["movie", "tv", "adult"], dict[str, Any]] | None:
+    """Map a missing radarr:/sonarr: id to the finished download that replaced it.
+
+    Never resolves whisparr: ids so locked vault titles stay indistinguishable from unknown ones.
+    """
+    match = _ARR_ID_RE.fullmatch(title_id)
+    if match is None:
+        return None
+    service = match.group(1)
+    ext_id = int(match.group(2))
+    if ext_id <= 0:
+        return None
+    mirror = await get_library_overview_from_mirror(vault_unlocked=False)
+    is_show = service == "sonarr"
+    raw_bucket = mirror.get("shows" if is_show else "movies") or []
+    entry = next((e for e in raw_bucket if int(e.get("id") or 0) == ext_id), None)
+    if entry is None:
+        return None
+    key = _base_match_key(_clean_torrent_display_title(str(entry.get("title") or "")))
+    year = int(entry.get("year") or 0) or None
+    target_bucket = list(library.get("shows" if is_show else "movies") or [])
+    idx = _find_matching_entry(target_bucket, key, year)
+    if idx is None:
+        return None
+    resolved_kind: Literal["movie", "tv", "adult"] = "tv" if is_show else "movie"
+    return resolved_kind, target_bucket[idx]
 
 
 def _find_owned_by_tmdb(
@@ -277,6 +315,8 @@ async def build_title(
             qb_match = _QB_ID_RE.fullmatch(title_id)
             if qb_match is not None:
                 found = _resolve_qb_alias(library, torrents, qb_match.group(1), vault_unlocked=vault_unlocked)
+            else:
+                found = await _resolve_arr_alias(library, title_id)
         if found is None:
             return None
         kind, item = found

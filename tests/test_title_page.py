@@ -550,3 +550,76 @@ async def test_adult_duplicate_stays_404_when_locked_even_if_name_matches_radarr
 
     assert res.status_code == 404
     assert res.json() == {"detail": "We can't find that title."}
+
+
+async def test_missing_radarr_and_sonarr_open_finished_download_page(monkeypatch):
+    movie_hash, show_hash = "5" * 40, "6" * 40
+    await lm.replace_service_library_items(
+        "radarr",
+        [
+            {
+                "id": 7,
+                "title": "Example Film",
+                "year": 2021,
+                "has_file": False,
+                "poster_url": "/api/media/preview/img/radarr.jpg?size=w342",
+                "tmdb_id": 11,
+            }
+        ],
+    )
+    await lm.replace_service_library_items(
+        "sonarr",
+        [
+            {
+                "id": 5,
+                "title": "Example Show",
+                "year": 2020,
+                "has_file": False,
+                "episode_count": 8,
+            }
+        ],
+    )
+    await lm.replace_service_library_items(
+        "whisparr",
+        [{"id": 9, "title": "Example Film", "year": 2021, "has_file": False}],
+    )
+    _mock_queue(
+        monkeypatch,
+        True,
+        [
+            {
+                "hash": movie_hash,
+                "name": "Example.Film.2021.1080p.BluRay",
+                "category": "Movies",
+                "progress": 1.0,
+                "size": 4_000_000_000,
+            },
+            {
+                "hash": show_hash,
+                "name": "Example.Show.2020.S01E01.1080p.WEB-DL",
+                "category": "TV Shows",
+                "progress": 1.0,
+                "size": 2_000_000_000,
+            },
+        ],
+    )
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        client.cookies.set(settings.COOKIE_NAME, _token(vault_unlocked=False))
+        radarr_res = await client.get("/api/title/radarr:7")
+        movie_dl_res = await client.get(f"/api/title/qb:{movie_hash}")
+        sonarr_res = await client.get("/api/title/sonarr:5")
+        show_dl_res = await client.get(f"/api/title/qb:{show_hash}")
+        whisparr_res = await client.get("/api/title/whisparr:9")
+        unknown_res = await client.get("/api/title/radarr:999")
+
+    assert radarr_res.status_code == 200
+    assert radarr_res.json() == movie_dl_res.json()
+    assert radarr_res.json()["title_id"] == f"qb:{movie_hash}"
+
+    assert sonarr_res.status_code == 200
+    assert sonarr_res.json() == show_dl_res.json()
+    assert sonarr_res.json()["title_id"] == f"qb:{show_hash}"
+
+    assert whisparr_res.status_code == unknown_res.status_code == 404
+    assert whisparr_res.json() == unknown_res.json() == {"detail": "We can't find that title."}
