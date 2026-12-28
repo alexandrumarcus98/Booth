@@ -28,6 +28,8 @@ import asyncssh
 from backend.app.config import settings
 from backend.app.services import streaming, subtitles
 from backend.app.services.adult_preview import sniff_image_mime
+from backend.app.services.media_tool import PHOTO_FORMATS as _PHOTO_FORMATS
+from backend.app.services.media_tool import run_tool as _run_tool
 from backend.app.services.qbittorrent import qb_client
 from backend.app.services.search_scoring import _RES_VR_RE
 from backend.app.services.vault_rules import is_adult_torrent
@@ -50,13 +52,10 @@ _MAX_PHOTO_BYTES = 8 * 1024 * 1024
 _MIN_PHOTO_SIDE = 300
 _MAX_PHOTO_PIXELS = 50_000_000
 _PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
-_PHOTO_FORMATS = {"image/jpeg": "jpeg_pipe", "image/png": "png_pipe", "image/webp": "webp_pipe"}
 _COVER_WORDS_RE = re.compile(r"cover|poster|front", re.IGNORECASE)
 _POOR_COVER_WORDS_RE = re.compile(r"contact|sheet|thumb|screen|preview|banner|logo", re.IGNORECASE)
 
 _HASH_RE = re.compile(r"[0-9a-f]{40}")
-# If the container runs out of memory, the kernel should stop the video tool and not the app.
-_TOOL_WRAPPER = 'echo 1000 2>/dev/null >/proc/self/oom_score_adj; exec nice -n 10 "$@"'
 
 
 # ---------------------------------------------------------------------------
@@ -230,28 +229,6 @@ class OneFileServer:
             async for chunk in chunks:
                 writer.write(chunk)
                 await writer.drain()
-
-
-async def _run_tool(args: list[str], stdin: bytes = b"") -> bytes:
-    """Run ffprobe/ffmpeg and return stdout. The process never outlives this call."""
-    proc = await asyncio.create_subprocess_exec(
-        "sh",
-        "-c",
-        _TOOL_WRAPPER,
-        "sh",
-        *args,
-        stdin=asyncio.subprocess.PIPE if stdin else asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-    try:
-        out, _ = await proc.communicate(stdin or None)
-    finally:
-        if proc.returncode is None:
-            with contextlib.suppress(ProcessLookupError):
-                proc.kill()
-            await proc.wait()
-    return out
 
 
 async def _grab_frame(source: list[str], seconds: float, crop: str) -> bytes:
