@@ -8,6 +8,7 @@ import {
   AuthRouteView,
   IndexView,
   RootLayout,
+  TitleRouteView,
   WorkspaceRouteView,
 } from './routerViews';
 
@@ -120,6 +121,13 @@ const libraryRoute = createRoute({
   component: () => <WorkspaceRouteView tab="library" />,
 });
 
+const titleRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/title/$titleId',
+  validateSearch: validateWatchParams,
+  component: TitleRouteView,
+});
+
 const accountRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/account',
@@ -162,6 +170,7 @@ const routeTree = rootRoute.addChildren([
   resetPasswordRoute,
   searchRoute,
   libraryRoute,
+  titleRoute,
   accountRoute,
   downloadsRoute,
   maintenanceRoute,

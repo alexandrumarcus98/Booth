@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef } from 'react';
-import { Navigate, Outlet, useNavigate } from '@tanstack/react-router';
+import { Navigate, Outlet, useNavigate, useParams } from '@tanstack/react-router';
 import {
   clearSession,
   loadAuthConfigThunk,
@@ -163,6 +163,51 @@ export function WorkspaceRouteView({
     <WorkspaceShell
       activeTab={tab}
       initialSettingsOpen={initialSettingsOpen}
+      auth={auth}
+      authConfig={authConfig}
+      theme={theme}
+      onToggleTheme={handleToggleTheme}
+      onLoggedOut={handleLoggedOut}
+    />
+  );
+}
+
+export function TitleRouteView() {
+  const { titleId: rawTitleId } = useParams({ strict: false }) as { titleId?: string };
+  const titleId = rawTitleId
+    ? (() => {
+        try {
+          return decodeURIComponent(rawTitleId);
+        } catch {
+          return rawTitleId;
+        }
+      })()
+    : undefined;
+  const dispatch = useAppDispatch();
+  const auth = useAppSelector((state) => state.auth.session);
+  const authConfig = useAppSelector((state) => state.auth.config);
+  const theme = useAppSelector((state) => state.theme.mode);
+  const navigate = useNavigate();
+
+  const handleToggleTheme = useCallback(() => {
+    dispatch(toggleTheme());
+  }, [dispatch]);
+
+  const handleLoggedOut = useCallback(() => {
+    dispatch(clearSession());
+    void navigate({ to: '/', replace: true });
+  }, [dispatch, navigate]);
+
+  if (!auth) return null;
+
+  if (!auth.authenticated) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return (
+    <WorkspaceShell
+      activeTab="title"
+      titleId={titleId}
       auth={auth}
       authConfig={authConfig}
       theme={theme}
