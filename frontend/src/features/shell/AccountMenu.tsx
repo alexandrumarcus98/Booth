@@ -11,6 +11,7 @@ interface AccountMenuProps {
   onOpenVault: () => void;
   onOpenSettings: () => void;
   onNavigate: (tab: 'maintenance' | 'admin' | 'account') => void;
+  onToggleLook?: () => void;
   onLogout: () => void;
 }
 
@@ -27,6 +28,7 @@ export function AccountMenu({
   onOpenVault,
   onOpenSettings,
   onNavigate,
+  onToggleLook,
   onLogout,
 }: AccountMenuProps) {
   return (
@@ -61,6 +63,11 @@ export function AccountMenu({
       {isAdmin && (
         <button type="button" className="ws-menu-item" onClick={onOpenSettings}>
           Settings
+        </button>
+      )}
+      {onToggleLook && (
+        <button type="button" className="ws-menu-item" onClick={onToggleLook}>
+          New look: Off
         </button>
       )}
       <button
