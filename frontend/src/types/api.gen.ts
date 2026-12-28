@@ -526,7 +526,7 @@ export interface paths {
         };
         /**
          * Get Media Preview Image
-         * @description Same-origin authenticated proxy for TMDB posters (w342) and still backdrops (w780).
+         * @description Same-origin authenticated proxy for TMDB posters (w342) and still backdrops (w780, w1280).
          */
         get: operations["get_media_preview_image"];
         put?: never;
@@ -1027,6 +1027,26 @@ export interface paths {
         };
         /** Get Telemetry Status */
         get: operations["get_telemetry_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/title/{title_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Title
+         * @description Return one title's saved facts, colour, progress, and playable copies.
+         */
+        get: operations["get_title"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2443,10 +2463,96 @@ export interface components {
             /** Vault Unlocked */
             vault_unlocked: boolean;
         };
+        /** TitleCopy */
+        TitleCopy: {
+            /** Download Pct */
+            download_pct?: number | null;
+            /** File Warning */
+            file_warning?: string | null;
+            /** Play Id */
+            play_id: string;
+            /** Resolution */
+            resolution?: string | null;
+            /**
+             * Size Bytes
+             * @default 0
+             */
+            size_bytes: number;
+            /** Source */
+            source?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "downloading";
+        };
+        /** TitleResponse */
+        TitleResponse: {
+            /** Added At */
+            added_at?: number | null;
+            /** Backdrop Url */
+            backdrop_url?: string | null;
+            /** Colour */
+            colour: string;
+            /**
+             * Completed
+             * @default false
+             */
+            completed: boolean;
+            /** Copies */
+            copies?: components["schemas"]["TitleCopy"][];
+            /** Director */
+            director?: string | null;
+            /** Download Pct */
+            download_pct?: number | null;
+            /**
+             * Duration Seconds
+             * @default 0
+             */
+            duration_seconds: number;
+            /** Episode Count */
+            episode_count?: number | null;
+            /**
+             * First Episode Only
+             * @default false
+             */
+            first_episode_only: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "movie" | "tv" | "adult";
+            /** Overview */
+            overview?: string | null;
+            /** Play Id */
+            play_id?: string | null;
+            /**
+             * Position Seconds
+             * @default 0
+             */
+            position_seconds: number;
+            /** Poster Url */
+            poster_url?: string | null;
+            /** Runtime Min */
+            runtime_min?: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "downloading" | "missing";
+            /** Title */
+            title: string;
+            /** Title Id */
+            title_id: string;
+            /** Year */
+            year?: number | null;
+        };
         /** TorrentQueueItem */
         TorrentQueueItem: {
             /** Category */
             category: string;
+            /** Colour */
+            colour?: string | null;
             /** Download Speed */
             download_speed: number;
             /** Download Speed Formatted */
@@ -2463,6 +2569,8 @@ export interface components {
             name: string;
             /** Peers */
             peers: number;
+            /** Poster Url */
+            poster_url?: string | null;
             /** Progress */
             progress: number;
             /** Seeds */
@@ -2478,10 +2586,16 @@ export interface components {
              * @default false
              */
             streaming: boolean;
+            /** Title */
+            title?: string | null;
+            /** Title Id */
+            title_id?: string | null;
             /** Upload Speed */
             upload_speed: number;
             /** Upload Speed Formatted */
             upload_speed_formatted: string;
+            /** Year */
+            year?: number | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -4302,6 +4416,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TelemetryResponse"];
+                };
+            };
+        };
+    };
+    get_title: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                title_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TitleResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
