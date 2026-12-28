@@ -43,23 +43,33 @@ describe('offlineNotice', () => {
 });
 
 describe('shouldFocusSearchOnSlash', () => {
+  const target = (obj: Record<string, unknown>) => obj as unknown as EventTarget;
+
   it('ignores form fields and contenteditable targets', () => {
-    expect(shouldFocusSearchOnSlash({ tagName: 'INPUT' } as EventTarget)).toBe(false);
-    expect(shouldFocusSearchOnSlash({ tagName: 'textarea' } as EventTarget)).toBe(false);
-    expect(shouldFocusSearchOnSlash({ tagName: 'SELECT' } as EventTarget)).toBe(false);
-    expect(shouldFocusSearchOnSlash({ tagName: 'DIV', isContentEditable: true } as EventTarget)).toBe(false);
+    expect(shouldFocusSearchOnSlash(target({ tagName: 'INPUT' }))).toBe(false);
+    expect(shouldFocusSearchOnSlash(target({ tagName: 'textarea' }))).toBe(false);
+    expect(shouldFocusSearchOnSlash(target({ tagName: 'SELECT' }))).toBe(false);
+    expect(shouldFocusSearchOnSlash(target({ tagName: 'DIV', isContentEditable: true }))).toBe(
+      false,
+    );
     expect(
-      shouldFocusSearchOnSlash({
-        tagName: 'SPAN',
-        closest: () => ({}),
-      } as unknown as EventTarget),
+      shouldFocusSearchOnSlash(
+        target({
+          tagName: 'SPAN',
+          closest: () => ({}),
+        }),
+      ),
     ).toBe(false);
   });
 
   it('allows normal page targets', () => {
     expect(shouldFocusSearchOnSlash(null)).toBe(true);
-    expect(shouldFocusSearchOnSlash({ tagName: 'BUTTON', isContentEditable: false } as EventTarget)).toBe(true);
-    expect(shouldFocusSearchOnSlash({ tagName: 'BODY', isContentEditable: false } as EventTarget)).toBe(true);
+    expect(shouldFocusSearchOnSlash(target({ tagName: 'BUTTON', isContentEditable: false }))).toBe(
+      true,
+    );
+    expect(shouldFocusSearchOnSlash(target({ tagName: 'BODY', isContentEditable: false }))).toBe(
+      true,
+    );
   });
 });
 
