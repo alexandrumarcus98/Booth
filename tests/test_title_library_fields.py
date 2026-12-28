@@ -256,6 +256,7 @@ def test_finished_copy_that_replaces_a_radarr_title_keeps_its_details():
 
 
 def test_clean_torrent_display_title_strips_edition_and_cut_words():
+    assert lm._clean_torrent_display_title("Example.Film.2021.Theatrical.Cut.1080p") == "Example Film"
     assert lm._clean_torrent_display_title("Example.Film.2007.Theatrical.Cut.1080p.BluRay") == "Example Film"
     assert lm._clean_torrent_display_title("Sample.Film.2021.Directors.Cut.2160p.WEB-DL") == "Sample Film"
     assert lm._clean_torrent_display_title("Sample.Film.2021.Director's.Cut.1080p") == "Sample Film"
@@ -264,6 +265,21 @@ def test_clean_torrent_display_title_strips_edition_and_cut_words():
     assert lm._clean_torrent_display_title("Other.Film.2019.Remastered.1080p") == "Other Film"
     assert lm._clean_torrent_display_title("Special.Ops.2023.1080p.WEB-DL") == "Special Ops"
     assert lm._clean_torrent_display_title("The.Ultimate.Weapon.2020.1080p") == "The Ultimate Weapon"
+
+
+@pytest.mark.parametrize(
+    ("raw_name", "expected"),
+    [
+        ("The.Final.Cut.2004.1080p", "The Final Cut"),
+        ("Final.Cut.2004.1080p", "Final Cut"),
+        ("Uncut.Gems.2019.1080p", "Uncut Gems"),
+        ("Remastered.2020.1080p", "Remastered"),
+        ("Theatrical.2022.1080p", "Theatrical"),
+        ("2001.A.Space.Odyssey.1968.Remastered.1080p", "2001 A Space Odyssey"),
+    ],
+)
+def test_edition_words_in_film_names_are_preserved(raw_name, expected):
+    assert lm._clean_torrent_display_title(raw_name) == expected
 
 
 def test_describe_torrent_filters_invalid_and_non_media():
