@@ -14,6 +14,7 @@ from typing import Any
 from backend.app.config import settings
 from backend.app.services.http_clients import get_search_client
 from backend.app.services.search_scoring import matches_adult_marker
+from backend.app.services.vault_rules import is_adult_category, is_adult_release_name
 
 logger = logging.getLogger("muuvies.tmdb")
 
@@ -147,10 +148,9 @@ def _tmdb_auth(key: str) -> tuple[dict[str, str], dict[str, str]]:
 
 def is_blocked_adult_query(title: str, category: str = "") -> bool:
     """Return True if a title or category belongs to Adult Vault and must never be sent to TMDB."""
-    cat_low = (category or "").strip().lower()
-    if "adult" in cat_low or "xxx" in cat_low or "whisparr" in cat_low:
+    if is_adult_category(category):
         return True
-    return matches_adult_marker(title or "")
+    return is_adult_release_name(title) or matches_adult_marker(title or "")
 
 
 def _normalize_match_str(text: str) -> str:

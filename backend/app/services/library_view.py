@@ -21,7 +21,7 @@ from backend.app.services.library_mirror import (
 )
 from backend.app.services.qbittorrent import qb_client
 from backend.app.services.title_colours import set_colour
-from backend.app.services.title_facts import TitleKey, load_facts, title_key
+from backend.app.services.title_facts import TitleKey, load_facts, load_facts_by_tmdb, title_key
 from backend.app.services.vault_covers import attach_vault_covers
 
 logger = logging.getLogger("muuvies.library_view")
@@ -73,6 +73,8 @@ async def _attach_title_facts(overview: dict[str, Any], *, vault_unlocked: bool)
             item["title_id"] = _item_title_id(item.get("id"), service)
             key = title_key(kind, str(item.get("title") or ""), int(item.get("year") or 0))
             facts = facts_map.get(key) if key is not None else None
+            if facts is None and int(item.get("tmdb_id") or 0) > 0:
+                facts = await load_facts_by_tmdb(kind, int(item["tmdb_id"]))
             name_key = key[1] if key is not None else ""
             item["colour"] = facts.colour if (facts and facts.colour) else set_colour(name_key)
             item["runtime_min"] = (facts.runtime_min or None) if facts else None
@@ -98,8 +100,11 @@ async def _attach_title_facts(overview: dict[str, Any], *, vault_unlocked: bool)
     return overview
 
 
-async def load_library(vault_unlocked: bool, refresh: bool = False) -> dict[str, Any]:
-    """Build the merged, vault-filtered library overview with title ids, facts, and colours."""
+async def load_library_with_torrents(
+    vault_unlocked: bool,
+    refresh: bool = False,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Build the merged, vault-filtered library overview alongside the torrent snapshot used."""
     if refresh:
         await sync_library_mirror()
     overview = await get_library_overview_from_mirror(vault_unlocked=vault_unlocked)
@@ -112,7 +117,14 @@ async def load_library(vault_unlocked: bool, refresh: bool = False) -> dict[str,
     )
     merged = await attach_direct_movie_posters(merged)
     merged = await _attach_title_facts(merged, vault_unlocked=vault_unlocked)
-    return await asyncio.to_thread(attach_vault_covers, merged, vault_unlocked)
+    merged = await asyncio.to_thread(attach_vault_covers, merged, vault_unlocked)
+    return merged, torrents
+
+
+async def load_library(vault_unlocked: bool, refresh: bool = False) -> dict[str, Any]:
+    """Build the merged, vault-filtered library overview with title ids, facts, and colours."""
+    merged, _ = await load_library_with_torrents(vault_unlocked=vault_unlocked, refresh=refresh)
+    return merged
 
 
 async def match_torrents(torrents: Sequence[Mapping[str, Any]]) -> dict[str, TitleRef]:
@@ -178,8 +190,10 @@ async def match_torrents(torrents: Sequence[Mapping[str, Any]]) -> dict[str, Tit
             poster_url = matched_entry.get("poster_url") or (
                 f"/api/media/preview/img/{facts.poster}?size=w342" if (facts and facts.poster) else None
             )
+            replaced_by_finished = not bool(matched_entry.get("has_file")) and desc.progress >= 0.999
+            resolved_title_id = f"qb:{desc.hash}" if replaced_by_finished else f"{service}:{matched_entry['id']}"
             refs[desc.hash] = TitleRef(
-                title_id=f"{service}:{matched_entry['id']}",
+                title_id=resolved_title_id,
                 title=str(matched_entry.get("title") or "") or None,
                 year=int(matched_entry.get("year") or 0) or None,
                 poster_url=str(poster_url) if poster_url else None,

@@ -360,6 +360,8 @@ async def test_locked_title_is_the_same_as_an_unknown_one(monkeypatch):
         f"qb:{adult_hash}",
         f"qb:{'f' * 40}",
         "radarr:999",
+        "tmdb:movie:0",
+        "tmdb:tv:0",
         "tmdb:movie:999",
         "tmdb:movie:x",
         "nonsense",

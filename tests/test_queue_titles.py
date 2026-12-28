@@ -121,6 +121,32 @@ async def test_torrent_of_a_radarr_film_points_at_it():
     assert ref.colour == "#7d84f2"
 
 
+async def test_finished_torrent_replacing_missing_radarr_points_at_playable_copy():
+    h = "2" * 40
+    await lm.replace_service_library_items(
+        "radarr",
+        [
+            {
+                "id": 7,
+                "title": "Example Film",
+                "year": 2021,
+                "has_file": False,
+                "poster_url": "/api/media/preview/img/radarr.jpg?size=w342",
+                "tmdb_id": 11,
+            }
+        ],
+    )
+    await _seed_facts("movie", "examplefilm", 2021, tmdb_id=11, colour="#7d84f2")
+
+    refs = await lv.match_torrents([_torrent(h, "Example.Film.2021.1080p.BluRay", progress=1.0)])
+    ref = refs[h]
+    assert ref.title_id == f"qb:{h}"
+    assert ref.title == "Example Film"
+    assert ref.year == 2021
+    assert ref.poster_url == "/api/media/preview/img/radarr.jpg?size=w342"
+    assert ref.colour == "#7d84f2"
+
+
 async def test_direct_torrent_with_facts_uses_its_own_page():
     h = "b" * 40
     await _seed_facts("movie", "directfilm", 2022, title="Direct Film", poster="direct.jpg", colour="#e7a818")

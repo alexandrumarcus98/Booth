@@ -662,6 +662,10 @@ def merge_qbit_torrents_into_library(
                 merged_entry["tmdb_id"] = existing["tmdb_id"]
             if existing.get("episode_count"):
                 merged_entry["episode_count"] = existing["episode_count"]
+            if not merged_entry.get("year") and existing.get("year"):
+                merged_entry["year"] = existing["year"]
+            if existing.get("title"):
+                merged_entry["title"] = existing["title"]
             bucket[match_idx] = merged_entry
             seen_ids.add(item_id)
         elif not existing_has_file and not cand_has_file and "progress_pct" not in existing:

@@ -184,6 +184,9 @@ async def test_adult_results_and_adult_names_are_refused():
     detail2 = respx.get(MOVIE_DETAIL.format(id=62)).mock(return_value=httpx.Response(200, json=_movie_detail(62)))
     assert await tmdb_mod.lookup_title_facts("movie", "Studio Title XXX", 2024, tmdb_id=0) is None
     assert await tmdb_mod.lookup_title_facts("movie", "Studio Title XXX", 2024, tmdb_id=62) is None
+    assert await tmdb_mod.lookup_title_facts("movie", "Studio_XXX_2024", 2024, tmdb_id=62) is None
+    assert tmdb_mod.is_blocked_adult_query("Example Title", "porn") is True
+    assert tmdb_mod.is_blocked_adult_query("Studio_XXX_2024", "movies") is True
     assert search.call_count == 0
     assert detail2.call_count == 0
 

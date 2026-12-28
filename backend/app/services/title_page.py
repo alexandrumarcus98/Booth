@@ -12,7 +12,7 @@ from backend.app.ai_prompts import parse_release_attributes
 from backend.app.database import engine
 from backend.app.schemas import TitleCopy, TitleResponse
 from backend.app.services import media_db
-from backend.app.services.library_view import last_known_torrents, load_library, match_torrents
+from backend.app.services.library_view import load_library_with_torrents, match_torrents
 from backend.app.services.queue_safety import queue_warnings
 from backend.app.services.title_colours import set_colour
 from backend.app.services.title_facts import TitleFacts, load_facts, load_facts_by_tmdb, title_key
@@ -74,7 +74,7 @@ def _find_owned_by_tmdb(
 ) -> dict[str, Any] | None:
     bucket_name = "movies" if kind == "movie" else "shows"
     for item in library.get(bucket_name) or []:
-        if int(item.get("tmdb_id") or 0) == tmdb_num:
+        if tmdb_num > 0 and int(item.get("tmdb_id") or 0) == tmdb_num:
             return dict(item)
         if facts is not None:
             key = title_key(kind, str(item.get("title") or ""), int(item.get("year") or 0))
@@ -86,6 +86,7 @@ def _find_owned_by_tmdb(
 async def _build_copies(
     kind: Literal["movie", "tv", "adult"],
     item: dict[str, Any],
+    torrents: list[dict[str, Any]],
 ) -> list[TitleCopy]:
     tid = str(item["title_id"])
     is_direct = tid.startswith("qb:")
@@ -107,7 +108,6 @@ async def _build_copies(
                 )
             )
 
-    _, torrents = await last_known_torrents()
     matched_torrents: list[dict[str, Any]] = []
     if kind == "adult":
         if is_direct:
@@ -199,12 +199,13 @@ async def build_title(
     if not title_id or len(title_id) > _MAX_TITLE_ID_LEN:
         return None
 
-    library = await load_library(vault_unlocked=vault_unlocked)
-
     tmdb_match = _TMDB_ID_RE.fullmatch(title_id)
     if tmdb_match is not None:
         tmdb_kind: Literal["movie", "tv"] = "tv" if tmdb_match.group(1) == "tv" else "movie"
         tmdb_num = int(tmdb_match.group(2))
+        if tmdb_num <= 0:
+            return None
+        library, torrents = await load_library_with_torrents(vault_unlocked=vault_unlocked)
         facts = await load_facts_by_tmdb(tmdb_kind, tmdb_num)
         owned = _find_owned_by_tmdb(library, tmdb_kind, tmdb_num, facts)
         if owned is None:
@@ -228,6 +229,7 @@ async def build_title(
         kind: Literal["movie", "tv", "adult"] = tmdb_kind
         item = owned
     else:
+        library, torrents = await load_library_with_torrents(vault_unlocked=vault_unlocked)
         found = _find_in_library(library, title_id)
         if found is None:
             return None
@@ -247,7 +249,7 @@ async def build_title(
         if facts is None and int(item.get("tmdb_id") or 0) > 0:
             facts = await load_facts_by_tmdb(kind, int(item["tmdb_id"]))
 
-    copies = await _build_copies(kind, item)
+    copies = await _build_copies(kind, item, torrents)
     ready_copies = [c for c in copies if c.state == "ready"]
     dl_copies = [c for c in copies if c.state == "downloading"]
 
@@ -277,6 +279,19 @@ async def build_title(
             duration_seconds = round(float(prog.duration_seconds or 0.0), 2)
             completed = bool(prog.completed)
 
+    poster_url = item.get("poster_url") or (
+        f"/api/media/preview/img/{facts.poster}?size=w342" if (not is_adult and facts and facts.poster) else None
+    )
+    backdrop_url = (
+        None
+        if is_adult
+        else (
+            item.get("backdrop_url")
+            or (f"/api/media/preview/img/{facts.backdrop}?size=w1280" if (facts and facts.backdrop) else None)
+        )
+    )
+    colour = str(facts.colour) if (not is_adult and facts and facts.colour) else str(item["colour"])
+
     return TitleResponse(
         title_id=tid,
         kind=kind,
@@ -285,9 +300,9 @@ async def build_title(
         runtime_min=None if is_adult or kind == "tv" else ((facts.runtime_min or None) if facts else None),
         director=None if is_adult or kind == "tv" else ((facts.director or None) if facts else None),
         overview=None if is_adult else ((facts.overview or None) if facts else None),
-        poster_url=item.get("poster_url") or None,
-        backdrop_url=None if is_adult else (item.get("backdrop_url") or None),
-        colour=str(item["colour"]),
+        poster_url=poster_url,
+        backdrop_url=backdrop_url,
+        colour=colour,
         episode_count=(int(item.get("episode_count") or 0) or None) if kind == "tv" else None,
         first_episode_only=(kind == "tv" and not tid.startswith("qb:")),
         added_at=added_at,

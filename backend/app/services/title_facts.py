@@ -131,6 +131,7 @@ async def load_facts_by_tmdb(kind: str, tmdb_id: int) -> TitleFacts | None:
                            director, overview, poster, backdrop, colour
                     FROM title_facts
                     WHERE kind = :kind AND tmdb_id = :tmdb_id
+                    ORDER BY checked_at DESC
                     LIMIT 1
                     """
                 ),
@@ -238,7 +239,7 @@ async def refresh_title_colours() -> None:
                       AND poster != ''
                       AND colour = ''
                       AND (:now - colour_checked_at) >= :retry
-                    ORDER BY checked_at DESC
+                    ORDER BY colour_checked_at ASC, checked_at DESC
                     LIMIT :limit
                     """
                 ),
