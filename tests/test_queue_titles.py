@@ -147,6 +147,36 @@ async def test_finished_torrent_replacing_missing_radarr_points_at_playable_copy
     assert ref.colour == "#7d84f2"
 
 
+async def test_two_direct_copies_share_one_title_id():
+    h1, h2 = "3" * 40, "4" * 40
+    await _seed_facts("movie", "examplefilm", 2021, tmdb_id=11, title="Example Film", colour="#7d84f2")
+
+    refs = await lv.match_torrents(
+        [
+            _torrent(h1, "Example.Film.2021.1080p.WEB-DL", progress=1.0, size=2_000_000_000),
+            _torrent(h2, "Example.Film.2021.2160p.REMUX", progress=0.5, size=20_000_000_000),
+        ]
+    )
+    assert refs[h1].title_id == f"qb:{h1}"
+    assert refs[h2].title_id == f"qb:{h1}"
+
+
+async def test_missing_radarr_finished_and_downloading_copies_share_canonical_id():
+    h1, h2 = "5" * 40, "6" * 40
+    await lm.replace_service_library_items(
+        "radarr",
+        [{"id": 7, "title": "Example Film", "year": 2021, "has_file": False, "tmdb_id": 11}],
+    )
+    refs = await lv.match_torrents(
+        [
+            _torrent(h1, "Example.Film.2021.1080p.WEB-DL", progress=0.4, size=2_000_000_000),
+            _torrent(h2, "Example.Film.2021.2160p.BluRay", progress=1.0, size=10_000_000_000),
+        ]
+    )
+    assert refs[h1].title_id == f"qb:{h2}"
+    assert refs[h2].title_id == f"qb:{h2}"
+
+
 async def test_direct_torrent_with_facts_uses_its_own_page():
     h = "b" * 40
     await _seed_facts("movie", "directfilm", 2022, title="Direct Film", poster="direct.jpg", colour="#e7a818")
