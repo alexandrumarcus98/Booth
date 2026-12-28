@@ -135,9 +135,9 @@ async def test_library_endpoint_refresh_and_stale_fallback():
     sync_mock = AsyncMock(return_value={})
     qb_mock = AsyncMock(return_value=(True, fake_torrents))
     with (
-        patch("backend.app.routers.library.sync_library_mirror", new=sync_mock),
-        patch("backend.app.routers.library.get_library_overview_from_mirror", new=empty),
-        patch("backend.app.routers.library.qb_client.get_queue_with_status", new=qb_mock),
+        patch("backend.app.services.library_view.sync_library_mirror", new=sync_mock),
+        patch("backend.app.services.library_view.get_library_overview_from_mirror", new=empty),
+        patch("backend.app.services.library_view.qb_client.get_queue_with_status", new=qb_mock),
         patch("backend.app.routers.library.check_vault_unlocked", return_value=False),
     ):
         res = await get_library_overview(refresh=True, session={})
@@ -151,8 +151,11 @@ async def test_library_endpoint_refresh_and_stale_fallback():
     remember_qbit_torrents(fake_torrents)
     assert len(get_last_good_qbit_torrents()) == 2
     with (
-        patch("backend.app.routers.library.get_library_overview_from_mirror", new=empty),
-        patch("backend.app.routers.library.qb_client.get_queue_with_status", new=AsyncMock(return_value=(False, []))),
+        patch("backend.app.services.library_view.get_library_overview_from_mirror", new=empty),
+        patch(
+            "backend.app.services.library_view.qb_client.get_queue_with_status",
+            new=AsyncMock(return_value=(False, [])),
+        ),
         patch("backend.app.routers.library.check_vault_unlocked", return_value=False),
     ):
         stale = await get_library_overview(refresh=False, session={})
