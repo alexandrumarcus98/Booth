@@ -29,6 +29,11 @@ from backend.app.services.arr_client import (
 )
 from backend.app.services.qbittorrent import qb_client
 from backend.app.services.search_scoring import _normalize_title
+from backend.app.services.title_facts import (
+    TITLE_FACTS_DDL,
+    refresh_title_colours,
+    refresh_title_facts,
+)
 from backend.app.services.tmdb import (
     TmdbLookupError,
     is_blocked_adult_query,
@@ -159,6 +164,8 @@ async def ensure_library_mirror_schema(force: bool = False) -> None:
                 """
             )
         )
+        for ddl in TITLE_FACTS_DDL:
+            await conn.execute(text(ddl))
         await conn.execute(
             text(
                 """
@@ -1152,9 +1159,43 @@ async def _run_library_sync_step() -> None:
     counts = await sync_library_mirror()
     if counts:
         logger.info("Synced local SQLite FTS5 library mirror: %s", counts)
+    fact_items: list[tuple[str, dict[str, Any]]] = []
+    async with engine.connect() as conn:
+        rows = (
+            await conn.execute(
+                text(
+                    """
+                    SELECT service, title, year, tmdb_id
+                    FROM library_items
+                    WHERE service IN ('radarr', 'sonarr')
+                    """
+                )
+            )
+        ).fetchall()
+    for svc, title, year, tmdb_id in rows:
+        fact_items.append(
+            (
+                "tv" if svc == "sonarr" else "movie",
+                {"title": str(title or ""), "year": int(year or 0), "tmdb_id": int(tmdb_id or 0)},
+            )
+        )
     ok, torrents = await qb_client.get_queue_with_status(filter_status="all")
     if ok:
         await refresh_direct_movie_posters(torrents)
+        safe_torrents = [
+            t
+            for t in torrents
+            if isinstance(t, dict)
+            and not is_adult_torrent(t)
+            and not is_blocked_adult_query(str(t.get("name") or ""), str(t.get("category") or ""))
+        ]
+        direct = merge_qbit_torrents_into_library({}, safe_torrents)
+        for item in direct["movies"]:
+            fact_items.append(("movie", item))
+        for item in direct["shows"]:
+            fact_items.append(("tv", item))
+    await refresh_title_facts(fact_items)
+    await refresh_title_colours()
 
 
 async def run_library_sync_loop(interval_seconds: int = 600) -> None:
