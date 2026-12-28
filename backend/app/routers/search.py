@@ -43,6 +43,7 @@ from backend.app.services.cache import (
     make_search_cache_key,
     search_cache,
 )
+from backend.app.services.film_groups import group_films
 from backend.app.services.library_mirror import query_library_fts, suggest_local_prefix
 from backend.app.services.prowlarr import (
     _search_deep_var,
@@ -64,6 +65,7 @@ from backend.app.services.streaming import (
     PREVIEW_TOKEN_TTL_SECONDS,
     create_preview_token,
 )
+from backend.app.services.title_facts import refresh_title_facts
 
 expand_search_queries = expand_deep_queries
 
@@ -83,6 +85,7 @@ __all__ = [
 
 router = user_router(prefix="/api/search", tags=["Unified Search"])
 suggest_router = user_router(prefix="/api", tags=["Unified Search"])
+_search_fact_tasks: set[asyncio.Task[None]] = set()
 
 
 async def _record_search_log(
@@ -1009,11 +1012,21 @@ async def perform_search(
         for r in paged_slice
     ]
 
+    cat_low = payload.category.strip().lower()
+    non_adult_items = [SearchResultItem(**r) for r in sorted_items if not r.get("is_adult") and not is_adult_item(r)]
+
     series_groups = []
-    if payload.category.strip().lower() in {"all", "tv", "tv shows", "shows", "series"}:
-        series_groups = group_series(
-            [SearchResultItem(**r) for r in sorted_items if not r.get("is_adult") and not is_adult_item(r)]
-        )
+    if cat_low in {"all", "tv", "tv shows", "shows", "series"}:
+        series_groups = group_series(non_adult_items)
+
+    film_groups = []
+    if cat_low in {"all", "movies", "movie", "films"}:
+        film_groups = group_films(non_adult_items)
+        if film_groups:
+            warm_targets = [("movie", {"title": fg.title, "year": fg.year}) for fg in film_groups[:8]]
+            task = asyncio.create_task(refresh_title_facts(warm_targets, max_lookups=8))
+            _search_fact_tasks.add(task)
+            task.add_done_callback(_search_fact_tasks.discard)
 
     duration_ms = max(0, int((time.monotonic() - started_mono) * 1000))
     return SearchResponse(
@@ -1027,6 +1040,7 @@ async def perform_search(
         total_found=total_found,
         results=result_items,
         series_groups=series_groups,
+        film_groups=film_groups,
         ai_ranking=visible_ai_summary,
         vault_active=not vault_unlocked,
         deep_active=payload.deep,

@@ -673,6 +673,52 @@
         "title": "CuratorResponse",
         "type": "object"
       },
+      "FilmGroup": {
+        "properties": {
+          "best_resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Resolution"
+          },
+          "film_key": {
+            "title": "Film Key",
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/SearchResultItem"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total_releases": {
+            "default": 0,
+            "title": "Total Releases",
+            "type": "integer"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "film_key",
+          "title",
+          "year"
+        ],
+        "title": "FilmGroup",
+        "type": "object"
+      },
       "ForgotPasswordRequest": {
         "properties": {
           "email": {
@@ -1737,6 +1783,13 @@
               }
             ],
             "title": "Duration Ms"
+          },
+          "film_groups": {
+            "items": {
+              "$ref": "#/components/schemas/FilmGroup"
+            },
+            "title": "Film Groups",
+            "type": "array"
           },
           "format_filter": {
             "default": "all",

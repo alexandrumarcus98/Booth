@@ -1496,6 +1496,24 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** FilmGroup */
+        FilmGroup: {
+            /** Best Resolution */
+            best_resolution?: string | null;
+            /** Film Key */
+            film_key: string;
+            /** Results */
+            results?: components["schemas"]["SearchResultItem"][];
+            /** Title */
+            title: string;
+            /**
+             * Total Releases
+             * @default 0
+             */
+            total_releases: number;
+            /** Year */
+            year: number;
+        };
         /** ForgotPasswordRequest */
         ForgotPasswordRequest: {
             /** Email */
@@ -1980,6 +1998,8 @@ export interface components {
             deep_active: boolean;
             /** Duration Ms */
             duration_ms?: number | null;
+            /** Film Groups */
+            film_groups?: components["schemas"]["FilmGroup"][];
             /**
              * Format Filter
              * @default all

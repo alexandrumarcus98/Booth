@@ -24,6 +24,7 @@ import {
 import { LoadingBar } from '@/components/ui';
 import { HouseHome } from '@/house/home/HouseHome';
 import { HouseLibrary } from '@/house/library/HouseLibrary';
+import { HouseSearch } from '@/house/search/HouseSearch';
 import { HouseAccountMenu } from '@/house/shell/HouseAccountMenu';
 import { HouseShell } from '@/house/shell/HouseShell';
 import { offlineNotice, type LocalLibrarySuggestionSource } from '@/house/shell/shellModel';
@@ -430,9 +431,10 @@ export default function WorkspaceShell({
 
   const nonHomeContent = (
     <>
-      {activeTab === 'search' && (
-        <div className="bp-list" style={{ gap: '16px' }}>
-          <SearchView
+      {activeTab === 'search' &&
+        (isHouse ? (
+          <HouseSearch
+            library={houseLibrary}
             vaultUnlocked={vaultUnlocked}
             initialQuery={routeSearch.q ? undefined : pendingQuery}
             urlSearch={{
@@ -443,10 +445,26 @@ export default function WorkspaceShell({
               page: routeSearch.page,
             }}
             onSyncSearchParams={handleSyncSearchParams}
+            onOpenTitle={handleOpenTitle}
             onOpenPlayer={handleOpenPlayer}
             onPrefetchManifest={handlePrefetchManifest}
           />
-          {!isHouse && (
+        ) : (
+          <div className="bp-list" style={{ gap: '16px' }}>
+            <SearchView
+              vaultUnlocked={vaultUnlocked}
+              initialQuery={routeSearch.q ? undefined : pendingQuery}
+              urlSearch={{
+                q: routeSearch.q,
+                cat: routeSearch.cat,
+                fmt: routeSearch.fmt,
+                sort: routeSearch.sort,
+                page: routeSearch.page,
+              }}
+              onSyncSearchParams={handleSyncSearchParams}
+              onOpenPlayer={handleOpenPlayer}
+              onPrefetchManifest={handlePrefetchManifest}
+            />
             <IdleLibraryView
               vaultUnlocked={vaultUnlocked}
               playbackItems={playbackItems}
@@ -454,9 +472,8 @@ export default function WorkspaceShell({
               onPrefetchManifest={handlePrefetchManifest}
               onRunSearch={handleRunSearch}
             />
-          )}
-        </div>
-      )}
+          </div>
+        ))}
 
       {activeTab === 'library' &&
         (isHouse ? (

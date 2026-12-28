@@ -194,6 +194,15 @@ class SeriesGroup(BaseModel):
     total_releases: int = 0
 
 
+class FilmGroup(BaseModel):
+    film_key: str
+    title: str
+    year: int
+    best_resolution: str | None = None
+    total_releases: int = 0
+    results: list[SearchResultItem] = Field(default_factory=list)
+
+
 class SubtitleHitOut(BaseModel):
     file_id: int
     language: str
@@ -302,6 +311,7 @@ class SearchResponse(BaseModel):
     total_found: int = 0
     results: list[SearchResultItem]
     series_groups: list[SeriesGroup] = Field(default_factory=list)
+    film_groups: list[FilmGroup] = Field(default_factory=list)
     ai_ranking: SmartRankingSummary | None = None
     vault_active: bool = False  # True if stealth mode active
     deep_active: bool = False
