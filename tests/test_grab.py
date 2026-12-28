@@ -387,3 +387,31 @@ async def test_arr_grab_reports_rejected_push_instead_of_claiming_success(monkey
         res = await client.post("/api/grab/arr", json=payload)
         assert res.status_code == 200
         assert "did not take this release (Episode file already imported)" in res.json()["message"]
+
+
+@pytest.mark.asyncio
+async def test_quick_grab_tv_uses_shows_category(monkeypatch):
+    from backend.app.services import qbittorrent as qb_mod
+
+    add_mock = AsyncMock(return_value=(True, None, 200))
+    monkeypatch.setattr(qb_mod.qb_client, "add_torrent_with_status", add_mock)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        login = await client.post(
+            "/api/auth/login",
+            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+        )
+        assert login.status_code == 200
+        res = await client.post(
+            "/api/grab/quick",
+            json={
+                "title": "Sample.Show.S01E01.2160p.WEB-DL",
+                "category": "TV Shows",
+                "indexer": "MockTracker",
+                "magnet_url": "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+            },
+        )
+        assert res.status_code == 200
+        assert add_mock.await_args.kwargs["category"] == "shows"
+        assert "'shows'" in res.json()["message"]

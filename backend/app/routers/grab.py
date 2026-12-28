@@ -120,7 +120,7 @@ async def quick_grab(
     elif "game" in cat_lower:
         qb_category = "Games"  # direct download only: no *arr watches this category
     elif "tv" in cat_lower or "series" in cat_lower:
-        qb_category = "TV Shows"
+        qb_category = "shows"
 
     url_to_add = payload.download_url or payload.magnet_url
     if not url_to_add and not payload.info_hash:
