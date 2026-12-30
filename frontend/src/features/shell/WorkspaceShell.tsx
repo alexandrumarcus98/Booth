@@ -585,6 +585,7 @@ export default function WorkspaceShell({
           isAdmin={isAdmin}
           vaultUnlocked={vaultUnlocked}
           loggingOut={loggingOut}
+          showTmdbCredit={isHouse}
           onOpenVault={() => setVaultModalOpen(true)}
           onOpenAdmin={() => handleSelectTab('admin')}
           onLogout={() => void handleLogout()}
