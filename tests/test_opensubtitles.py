@@ -68,6 +68,37 @@ async def test_search_is_cached():
 
 @pytest.mark.asyncio
 @respx.mock
+async def test_search_follows_same_domain_301_redirect():
+    route = respx.get(url__startswith=f"{BASE}/subtitles").mock(
+        side_effect=[
+            httpx.Response(
+                301,
+                headers={"Location": f"{BASE}/subtitles?languages=en&query=example+film"},
+            ),
+            httpx.Response(200, json=_search_payload()),
+        ]
+    )
+    hits = await osub.search_subtitles(tmdb_id=None, query="Example Film", season=None, episode=None, languages="en")
+    assert [h.file_id for h in hits] == [777]
+    assert route.call_count == 2
+    assert dict(route.calls[1].request.url.params) == {"languages": "en", "query": "example film"}
+    assert route.calls[1].request.headers["Api-Key"] == SECRET_KEY
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_search_blocks_redirect_to_external_host():
+    respx.get(f"{BASE}/subtitles").mock(
+        return_value=httpx.Response(301, headers={"Location": "https://evil.example.com/subtitles"})
+    )
+    evil = respx.get("https://evil.example.com/subtitles").mock(return_value=httpx.Response(200, json={}))
+    with pytest.raises(osub.OpenSubtitlesError):
+        await osub.search_subtitles(tmdb_id=9, query=None, season=None, episode=None, languages="en")
+    assert not evil.called
+
+
+@pytest.mark.asyncio
+@respx.mock
 async def test_unconfigured_raises_without_http(monkeypatch):
     monkeypatch.setattr(settings, "OPENSUBTITLES_API_KEY", "")
     assert osub.is_configured() is False

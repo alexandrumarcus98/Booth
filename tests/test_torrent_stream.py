@@ -55,14 +55,56 @@ def test_magnet_info_hash_hex_and_base32():
 def test_pick_stream_file_prefers_largest_non_sample_video():
     files = [
         {"name": "Movie/Sample/sample.mkv", "size": 50},
+        {"name": "Movie/Sample/clip.m2ts", "size": 999},  # inside Sample/ folder even without 'sample' in filename
         {"name": "Movie/movie.nfo", "size": 1},
         {"name": "Movie/movie.mkv", "size": 900},
         {"name": "Movie/extras.mkv", "size": 100},
     ]
     pos, entry = pick_stream_file(files)
     assert entry["name"] == "Movie/movie.mkv"
-    assert file_offset(files, pos) == 51
+    assert file_offset(files, pos) == 1050
     assert pick_stream_file([{"name": "a.txt", "size": 5}]) is None
+
+
+@pytest.mark.asyncio
+async def test_pick_sftp_video_file_finds_bluray_and_skips_sample_dir():
+    import stat as stat_mod
+    from types import SimpleNamespace
+
+    from backend.app.services.streaming import _pick_sftp_video_file
+
+    tree = {
+        "/disc": [
+            ("Sample", stat_mod.S_IFDIR | 0o755, 0),
+            ("BDMV", stat_mod.S_IFDIR | 0o755, 0),
+        ],
+        "/disc/Sample": [("fb-sample.m2ts", stat_mod.S_IFREG | 0o644, 50_000_000)],
+        "/disc/BDMV": [("STREAM", stat_mod.S_IFDIR | 0o755, 0)],
+        "/disc/BDMV/STREAM": [
+            ("00000.m2ts", stat_mod.S_IFREG | 0o644, 100),
+            ("00001.m2ts", stat_mod.S_IFREG | 0o644, 20_000_000_000),
+        ],
+    }
+
+    class FakeSftp:
+        async def stat(self, path):
+            return SimpleNamespace(permissions=stat_mod.S_IFDIR | 0o755, size=0, mtime=0)
+
+        async def readdir(self, path):
+            if path == "/disc/Sample":
+                raise AssertionError("should not descend into Sample/")
+            return [
+                SimpleNamespace(
+                    filename=name,
+                    attrs=SimpleNamespace(permissions=perm, size=size, mtime=123),
+                )
+                for name, perm, size in tree[path]
+            ]
+
+    path, size, mtime = await _pick_sftp_video_file(FakeSftp(), "/disc")
+    assert path == "/disc/BDMV/STREAM/00001.m2ts"
+    assert size == 20_000_000_000
+    assert mtime == 123
 
 
 def test_available_end_clamps_to_downloaded_pieces():

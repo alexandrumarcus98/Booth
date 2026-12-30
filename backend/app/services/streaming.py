@@ -69,7 +69,7 @@ SSH_ENCRYPTION_ALGS = (
 TOKEN_TTL_SECONDS = 4 * 3600
 PREVIEW_TOKEN_TTL_SECONDS = 3600
 PREVIEW_IMAGE_TOKEN_TTL_SECONDS = 900
-VIDEO_EXTENSIONS = frozenset({".mkv", ".mp4", ".m4v", ".webm", ".avi", ".mov", ".ts"})
+VIDEO_EXTENSIONS = frozenset({".mkv", ".mp4", ".m4v", ".webm", ".avi", ".mov", ".ts", ".m2ts"})
 _EXPLICIT_VIDEO_MIMES = {
     ".mkv": "video/x-matroska",
     ".mp4": "video/mp4",
@@ -78,6 +78,7 @@ _EXPLICIT_VIDEO_MIMES = {
     ".avi": "video/x-msvideo",
     ".mov": "video/quicktime",
     ".ts": "video/mp2t",
+    ".m2ts": "video/mp2t",
 }
 
 
@@ -512,11 +513,13 @@ async def _pick_sftp_video_file(sftp: Any, target_path: str, depth: int = 0) -> 
                 continue
             child_path = posixpath.join(target_path, name)
             child_attrs = entry.attrs
-            if child_attrs.permissions is not None and stat.S_ISDIR(child_attrs.permissions) and depth < 1:
+            if child_attrs.permissions is not None and stat.S_ISDIR(child_attrs.permissions):
+                if name.lower() == "sample" or depth >= 2:
+                    continue
                 try:
                     sub_path, sub_size, sub_mtime = await _pick_sftp_video_file(sftp, child_path, depth + 1)
                     mtimes[sub_path] = sub_mtime
-                    is_sample = 0 if "sample" in name.lower() else 1
+                    is_sample = 0 if "sample" in posixpath.basename(sub_path).lower() else 1
                     score = (is_sample, sub_size, sub_path)
                     if best is None or score > best:
                         best = score

@@ -209,15 +209,32 @@ async def search_subtitles(
     if cached and now - cached[0] < _SEARCH_TTL_SECONDS:
         return cached[1]
 
+    url = f"{_base_url}/subtitles"
+    req_params: dict[str, str] | None = params
+    resp: httpx.Response | None = None
     try:
-        resp = await get_search_client().get(
-            f"{_base_url}/subtitles", headers=_headers(), params=params, follow_redirects=False
-        )
+        for _ in range(_MAX_REDIRECTS + 1):
+            resp = await get_search_client().get(url, headers=_headers(), params=req_params, follow_redirects=False)
+            if resp.status_code not in (301, 302, 303, 307, 308):
+                break
+            location = resp.headers.get("location")
+            if not location:
+                raise OpenSubtitlesError(f"search redirect without location ({resp.status_code})")
+            next_url = urljoin(url, location)
+            parsed = urlparse(next_url)
+            host = (parsed.hostname or "").lower()
+            if parsed.scheme != "https" or parsed.port not in (None, 443) or not _API_HOST_RE.fullmatch(host):
+                logger.warning("Blocked OpenSubtitles search redirect to unexpected host")
+                raise OpenSubtitlesError("search redirect host not allowed")
+            url = next_url
+            req_params = None  # Location already carries the canonical query string
+        else:
+            raise OpenSubtitlesError("search redirected too many times")
     except httpx.HTTPError as exc:
         raise OpenSubtitlesError("search failed") from exc
-    if resp.status_code != 200:
-        logger.warning("OpenSubtitles search returned HTTP %s", resp.status_code)
-        raise OpenSubtitlesError(f"search failed ({resp.status_code})")
+    if resp is None or resp.status_code != 200:
+        logger.warning("OpenSubtitles search returned HTTP %s", resp.status_code if resp else "none")
+        raise OpenSubtitlesError(f"search failed ({resp.status_code if resp else 'none'})")
     try:
         hits = _parse_hits(resp.json())
     except ValueError as exc:
