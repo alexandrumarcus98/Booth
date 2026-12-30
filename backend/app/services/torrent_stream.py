@@ -125,7 +125,9 @@ def pick_stream_file(
         lower = name.lower()
         if not lower.endswith(VIDEO_EXTENSIONS):
             continue
-        not_sample = 0 if "sample" in lower.rsplit("/", 1)[-1] else 1
+        parts = lower.split("/")
+        is_sample = any(seg == "sample" for seg in parts[:-1]) or "sample" in parts[-1]
+        not_sample = 0 if is_sample else 1
         score = (not_sample, int(f.get("size") or 0))
         if best is None or score > best[0]:
             best = (score, pos, f)
