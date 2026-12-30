@@ -307,14 +307,17 @@ export function HousePlayer({ itemId, title, titleColour, onClose }: HousePlayer
     [isPhone, scheduleHide, togglePlay],
   );
 
-  // Move focus into the player dialog on open and restore it on close so Space
-  // does not re-trigger the background button that opened the player.
+  // Move focus into the player dialog on open, lock background scroll, and
+  // restore both on close so Space never re-triggers the opener button.
   useEffect(() => {
     if (!itemId) return;
-    const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     rootRef.current?.focus({ preventScroll: true });
     return () => {
-      if (prev && prev.isConnected) prev.focus({ preventScroll: true });
+      document.body.style.overflow = prevOverflow;
+      if (prevFocus && prevFocus.isConnected) prevFocus.focus({ preventScroll: true });
     };
   }, [itemId]);
 

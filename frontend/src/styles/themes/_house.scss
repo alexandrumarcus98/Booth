@@ -1584,7 +1584,6 @@
     position: fixed;
     inset: 0;
     z-index: calc(var(--bp-z-modal) + 10);
-    width: 100vw;
     height: 100dvh;
     background: var(--hl-ink);
     color: var(--hl-white);
