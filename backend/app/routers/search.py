@@ -966,7 +966,7 @@ async def perform_search(
     if cached_entry is not None:
         cached_rows, ai_summary = cached_entry
         active_hashes, active_titles = await _load_active_torrent_keys(vault_unlocked=vault_unlocked)
-        all_enriched = [
+        all_enriched: list[dict[str, Any]] = [
             {**row, "already_grabbed": _is_already_grabbed(row, active_hashes, active_titles)} for row in cached_rows
         ]
     else:
@@ -1020,14 +1020,16 @@ async def perform_search(
     elif sort_by == "resolution_desc":
         sort_by_resolution_desc(sorted_items)
     else:  # "smart" (default)
-        sorted_items.sort(
-            key=lambda r: (
+
+        def _smart_key(r: dict[str, Any]) -> tuple[int, float, Any]:
+            score = r.get("muuvies_score")
+            return (
                 1 if r.get("ai_pick") else 0,
-                float(r.get("muuvies_score") if r.get("muuvies_score") is not None else r.get("quality_score", 0)),
+                float(score if score is not None else r.get("quality_score", 0)),
                 r.get("seeders", 0),
-            ),
-            reverse=True,
-        )
+            )
+
+        sorted_items.sort(key=_smart_key, reverse=True)
 
     # Ensure ai_summary still points to a visible release after format filtering
     visible_ai_summary = ai_summary
