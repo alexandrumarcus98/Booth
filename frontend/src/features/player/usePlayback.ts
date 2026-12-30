@@ -105,21 +105,23 @@ export function usePlayback({ itemId, title, onClose }: UsePlaybackOptions) {
 
   // Fetch or reuse RTK Query cached manifest when itemId changes
   useEffect(() => {
+    setManifest(null);
+    setError(null);
+    setWaitingNote(null);
+    setSilentAudio(false);
+    setSubtitleNotice(null);
+    setUsingDirectFallback(false);
+    setAudioTracks([]);
+    setActiveAudioTrack(0);
+    lastSavedAtRef.current = 0;
+
     if (!itemId) {
-      setManifest(null);
-      setError(null);
+      setLoading(false);
       return;
     }
 
     let cancelled = false;
-    setUsingDirectFallback(false);
-    setAudioTracks([]);
-    setActiveAudioTrack(0);
-
     setLoading(true);
-    setError(null);
-    setWaitingNote(null);
-    setSilentAudio(false);
     const isTorrent = itemId.startsWith('qb:');
     const startedAt = Date.now();
     let retryTimer: number | undefined;
@@ -217,6 +219,7 @@ export function usePlayback({ itemId, title, onClose }: UsePlaybackOptions) {
         video.addEventListener(
           'loadedmetadata',
           () => {
+            if (cancelled) return;
             if (resumeAt > 0) video.currentTime = resumeAt;
             void video.play().catch(() => {});
           },
@@ -312,7 +315,7 @@ export function usePlayback({ itemId, title, onClose }: UsePlaybackOptions) {
   const online = useOpenSubtitles(
     itemId,
     manifest?.title || title,
-    Boolean(manifest?.is_adult),
+    Boolean(manifest?.is_adult || itemId?.startsWith('whisparr:')),
     Boolean(itemId && manifest),
   );
   const selectedOnline = subtitleChoice.startsWith('os:')

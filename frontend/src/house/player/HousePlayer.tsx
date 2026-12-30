@@ -75,6 +75,9 @@ export function HousePlayer({ itemId, title, titleColour, onClose }: HousePlayer
   const rootRef = useRef<HTMLDivElement | null>(null);
   const controlsRef = useRef<HTMLDivElement | null>(null);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
+  const subtitlesBtnRef = useRef<HTMLButtonElement | null>(null);
+  const moreBtnRef = useRef<HTMLButtonElement | null>(null);
+  const closedMenuOnDownRef = useRef(false);
   const hideTimerRef = useRef<number | undefined>(undefined);
   const lastActivityRef = useRef<number>(Date.now());
 
@@ -150,16 +153,19 @@ export function HousePlayer({ itemId, title, titleColour, onClose }: HousePlayer
     return () => window.clearTimeout(hideTimerRef.current);
   }, [itemId, keyboardFocus, menuOpen, playing, scheduleHide]);
 
-  // Reset UI-only state when switching items
+  // Reset UI-only state when switching items or reopening
   useEffect(() => {
     setPlaying(false);
     setCurrentTime(0);
     setDuration(0);
     setBufferedPct(0);
+    setVolume(1);
+    setMuted(false);
     setOpenMenu('none');
     setShowOnlineSection(false);
     setControlsHidden(false);
     setKeyboardFocus(false);
+    closedMenuOnDownRef.current = false;
   }, [itemId]);
 
   // Track fullscreen changes
@@ -171,18 +177,28 @@ export function HousePlayer({ itemId, title, titleColour, onClose }: HousePlayer
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
-  // Close open menu on outside pointer press
+  // Close open menu on outside pointer press and suppress the paired stage tap/click.
   useEffect(() => {
     if (!menuOpen) return;
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null;
       if (target && !menuWrapRef.current?.contains(target) && !controlsRef.current?.contains(target)) {
+        closedMenuOnDownRef.current = true;
         setOpenMenu('none');
       }
     };
     window.addEventListener('pointerdown', onPointerDown);
     return () => window.removeEventListener('pointerdown', onPointerDown);
   }, [menuOpen]);
+
+  // Move focus into popover menus when opened.
+  useEffect(() => {
+    if (openMenu === 'none') return;
+    const first = menuWrapRef.current?.querySelector<HTMLElement>(
+      'button:not(:disabled), a[href], input[type="file"]',
+    );
+    first?.focus({ preventScroll: true });
+  }, [openMenu]);
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current;
@@ -206,8 +222,17 @@ export function HousePlayer({ itemId, title, titleColour, onClose }: HousePlayer
   const toggleMute = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
-    video.muted = !video.muted;
-    setMuted(video.muted);
+    if (video.muted || video.volume === 0) {
+      video.muted = false;
+      if (video.volume === 0) {
+        video.volume = 1;
+        setVolume(1);
+      }
+      setMuted(false);
+    } else {
+      video.muted = true;
+      setMuted(true);
+    }
     wakeControls();
   }, [videoRef, wakeControls]);
 
@@ -241,9 +266,12 @@ export function HousePlayer({ itemId, title, titleColour, onClose }: HousePlayer
       e.preventDefault();
       wakeControls();
       switch (action) {
-        case 'close-menu':
+        case 'close-menu': {
+          const trigger = openMenu === 'subtitles' ? subtitlesBtnRef.current : moreBtnRef.current;
           setOpenMenu('none');
+          trigger?.focus({ preventScroll: true });
           break;
+        }
         case 'close-player':
           handleClose();
           break;
@@ -272,7 +300,7 @@ export function HousePlayer({ itemId, title, titleColour, onClose }: HousePlayer
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleClose, itemId, menuOpen, seekBy, toggleFullscreen, toggleMute, togglePlay, wakeControls]);
+  }, [handleClose, itemId, menuOpen, openMenu, seekBy, toggleFullscreen, toggleMute, togglePlay, wakeControls]);
 
   // Keep keyboardFocus true only for focus-visible keyboard navigation (not mouse clicks).
   const handleControlsFocusIn = useCallback((e: React.FocusEvent<HTMLElement>) => {
@@ -294,17 +322,19 @@ export function HousePlayer({ itemId, title, titleColour, onClose }: HousePlayer
 
   const handleStagePointerUp = useCallback(
     (e: ReactPointerEvent<HTMLVideoElement>) => {
+      if (closedMenuOnDownRef.current) {
+        closedMenuOnDownRef.current = false;
+        return;
+      }
       if (e.pointerType === 'touch' || isPhone) {
-        setControlsHidden((hidden) => {
-          const next = !hidden;
-          if (!next) scheduleHide();
-          return next;
-        });
+        const nextHidden = !controlsHidden;
+        setControlsHidden(nextHidden);
+        if (!nextHidden) scheduleHide();
       } else {
         togglePlay();
       }
     },
-    [isPhone, scheduleHide, togglePlay],
+    [controlsHidden, isPhone, scheduleHide, togglePlay],
   );
 
   // Move focus into the player dialog on open, lock background scroll, and
@@ -475,6 +505,11 @@ export function HousePlayer({ itemId, title, titleColour, onClose }: HousePlayer
           {openMenu === 'subtitles' ? (
             <div className="hl-player-menu-inner">
               <div className="hl-player-menu-head">Subtitles</div>
+              {subtitleNotice ? (
+                <div className="hl-player-menu-note hl-player-menu-note--error" role="alert">
+                  {subtitleNotice}
+                </div>
+              ) : null}
               <button
                 type="button"
                 className={`hl-player-menu-item${subtitleChoice === 'off' ? ' is-active' : ''}`}
@@ -578,6 +613,7 @@ export function HousePlayer({ itemId, title, titleColour, onClose }: HousePlayer
                   className="sr-only"
                   onChange={(e) => {
                     handleSubtitleFile(e.target.files?.[0]);
+                    e.currentTarget.value = '';
                     setOpenMenu('none');
                   }}
                 />
@@ -751,9 +787,11 @@ export function HousePlayer({ itemId, title, titleColour, onClose }: HousePlayer
 
           <div className="hl-player-group">
             <button
+              ref={subtitlesBtnRef}
               type="button"
               className={`hl-player-btn${openMenu === 'subtitles' ? ' is-open' : ''}`}
               aria-expanded={openMenu === 'subtitles'}
+              aria-label="Subtitles"
               onClick={() => setOpenMenu((m) => (m === 'subtitles' ? 'none' : 'subtitles'))}
             >
               <Subtitles size={18} strokeWidth={1.6} aria-hidden="true" />
@@ -764,6 +802,7 @@ export function HousePlayer({ itemId, title, titleColour, onClose }: HousePlayer
 
             {showMore ? (
               <button
+                ref={moreBtnRef}
                 type="button"
                 className={`hl-player-btn${openMenu === 'more' ? ' is-open' : ''}`}
                 aria-expanded={openMenu === 'more'}

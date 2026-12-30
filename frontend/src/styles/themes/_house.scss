@@ -1807,6 +1807,11 @@
     border: 1px solid var(--hl-line);
   }
 
+  .hl-player-menu-item--file:has(:focus-visible) {
+    outline: 2px solid var(--hl-white);
+    outline-offset: 2px;
+  }
+
   .hl-player-menu-state {
     flex: 0 0 auto;
     font: 500 14px/1 var(--hl-font);
@@ -1817,6 +1822,10 @@
     padding: 8px 10px;
     font: 400 14px/1.4 var(--hl-font);
     color: var(--hl-soft);
+  }
+
+  .hl-player-menu-note--error {
+    color: var(--hl-problem);
   }
 
   .hl-player-menu-timing {
@@ -2127,7 +2136,7 @@
 
     /* House player 2-line upright phone layout with 44px targets */
     .hl-player-top {
-      padding: 10px 12px;
+      padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px;
     }
 
     .hl-player-notices {
@@ -2156,7 +2165,7 @@
 
     .hl-player-group {
       justify-content: space-between;
-      flex-wrap: nowrap;
+      flex-wrap: wrap;
       gap: 4px;
     }
 
