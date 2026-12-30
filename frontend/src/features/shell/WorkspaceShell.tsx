@@ -24,7 +24,9 @@ import {
 import { LoadingBar } from '@/components/ui';
 import { HouseDownloads } from '@/house/downloads/HouseDownloads';
 import { HouseHome } from '@/house/home/HouseHome';
+import { titleColourFor } from '@/house/home/homeModel';
 import { HouseLibrary } from '@/house/library/HouseLibrary';
+import { HousePlayer } from '@/house/player/HousePlayer';
 import { HouseSearch } from '@/house/search/HouseSearch';
 import { HouseAccountMenu } from '@/house/shell/HouseAccountMenu';
 import { HouseShell } from '@/house/shell/HouseShell';
@@ -79,9 +81,11 @@ export default function WorkspaceShell({
 
   const [pendingQuery] = useState<string>(readInitialQuery);
   const theaterWatch = routeSearch.watch;
-  const theaterTarget = theaterWatch
-    ? { itemId: theaterWatch, title: routeSearch.watchTitle || theaterWatch }
-    : null;
+  const theaterWatchTitle = routeSearch.watchTitle;
+  const theaterTarget = useMemo(
+    () => (theaterWatch ? { itemId: theaterWatch, title: theaterWatchTitle || theaterWatch } : null),
+    [theaterWatch, theaterWatchTitle],
+  );
 
   const [vaultModalOpen, setVaultModalOpen] = useState(false);
   const [activityDrawerOpen, setActivityDrawerOpen] = useState(false);
@@ -390,13 +394,48 @@ export default function WorkspaceShell({
     { dependencies: [activeTab, isHouse], scope: mainRef },
   );
 
+  const activePlayerColour = useMemo(() => {
+    const fallback = titleColourFor(theaterTarget?.title ?? '', null);
+    if (!isHouse || !theaterTarget) return fallback;
+    const targetId = theaterTarget.itemId;
+    if (targetId.startsWith('whisparr:')) return fallback;
+    if (houseLibrary) {
+      const groups: Array<['radarr' | 'sonarr', typeof houseLibrary.movies]> = [
+        ['radarr', houseLibrary.movies ?? []],
+        ['sonarr', houseLibrary.shows ?? []],
+      ];
+      for (const [service, items] of groups) {
+        for (const item of items) {
+          const qualified = item.title_id ?? (String(item.id).startsWith('qb:') ? String(item.id) : `${service}:${item.id}`);
+          if (
+            qualified === targetId ||
+            String(item.id) === targetId ||
+            (item.download_id && item.download_id === targetId)
+          ) {
+            return titleColourFor(item.title, item.colour);
+          }
+        }
+      }
+    }
+    return fallback;
+  }, [houseLibrary, isHouse, theaterTarget]);
+
   const sharedModals = (
     <>
-      <TheaterModal
-        itemId={theaterTarget?.itemId ?? null}
-        title={theaterTarget?.title ?? ''}
-        onClose={handleClosePlayer}
-      />
+      {isHouse ? (
+        <HousePlayer
+          itemId={theaterTarget?.itemId ?? null}
+          title={theaterTarget?.title ?? ''}
+          titleColour={activePlayerColour}
+          onClose={handleClosePlayer}
+        />
+      ) : (
+        <TheaterModal
+          itemId={theaterTarget?.itemId ?? null}
+          title={theaterTarget?.title ?? ''}
+          onClose={handleClosePlayer}
+        />
+      )}
 
       <VaultModal
         open={vaultModalOpen}
