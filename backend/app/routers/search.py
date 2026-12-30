@@ -50,6 +50,7 @@ from backend.app.services.prowlarr import (
     _search_meta_var,
     prowlarr_client,
 )
+from backend.app.services.queue_actions import get_visible_torrents
 from backend.app.services.release_cache import query_release_cache, upsert_releases
 from backend.app.services.release_parse import sort_by_resolution_desc
 from backend.app.services.search_scoring import (
@@ -161,20 +162,57 @@ async def _load_grab_history(vault_unlocked: bool, db: AsyncSession | None = Non
     return await media_db.list_grabbed_hashes_and_titles(vault_unlocked=vault_unlocked, db=db)
 
 
+_VIDEO_EXT_SUFFIX_RE = re.compile(r"\.(?:mkv|mp4|m4v|avi|mov|webm|ts|m2ts)$", re.IGNORECASE)
+
+
+async def _load_active_torrent_keys(vault_unlocked: bool) -> tuple[set[str], set[str]]:
+    """Return (hashes, titles) currently present in qBittorrent visible to the caller."""
+    try:
+        torrents = await asyncio.wait_for(get_visible_torrents(vault_unlocked=vault_unlocked), timeout=1.5)
+    except Exception:
+        return set(), set()
+    active_hashes: set[str] = set()
+    active_titles: set[str] = set()
+    for t in torrents:
+        h = str(t.get("hash") or "").strip().lower()
+        if h:
+            active_hashes.add(h)
+        name = str(t.get("name") or "").strip().lower()
+        if name:
+            active_titles.add(name)
+            stripped = _VIDEO_EXT_SUFFIX_RE.sub("", name).strip()
+            if stripped:
+                active_titles.add(stripped)
+    return active_hashes, active_titles
+
+
+def _is_already_grabbed(
+    item: dict[str, Any],
+    active_hashes: set[str],
+    active_titles: set[str],
+) -> bool:
+    ih = str(item.get("info_hash") or "").strip().lower()
+    if ih and ih in active_hashes:
+        return True
+    title = str(item.get("title") or "").strip().lower()
+    if not title:
+        return False
+    stripped = _VIDEO_EXT_SUFFIX_RE.sub("", title).strip()
+    return title in active_titles or (bool(stripped) and stripped in active_titles)
+
+
 def _annotate_actionable_releases(
     raw_results: list[dict[str, Any]],
-    grabbed_hashes: set[str],
-    grabbed_titles: set[str],
+    active_hashes: set[str],
+    active_titles: set[str],
 ) -> list[dict[str, Any]]:
-    """Filter ungrabbable releases and mark releases already present in GrabHistory."""
+    """Filter ungrabbable releases and mark releases currently present in qBittorrent."""
     actionable: list[dict[str, Any]] = []
     for item in raw_results:
         if not has_resolvable_download(item):
             continue
         item["can_grab"] = True
-        ih = item.get("info_hash")
-        title = item.get("title", "")
-        item["already_grabbed"] = bool((ih and ih.lower() in grabbed_hashes) or (title.lower() in grabbed_titles))
+        item["already_grabbed"] = _is_already_grabbed(item, active_hashes, active_titles)
         actionable.append(item)
     return actionable
 
@@ -309,14 +347,18 @@ async def _execute_live_search(
     meta_sink: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], SmartRankingSummary | None]:
     """Run Prowlarr lookup (cached) + FTS5 mirror + WSM/RRF deduplication + heuristic scoring."""
-    history_coro = _load_grab_history(vault_unlocked=vault_unlocked, db=db)
+    active_coro = _load_active_torrent_keys(vault_unlocked=vault_unlocked)
     mirror_coro = _library_lookup(query, category, vault_unlocked)
 
     deep_tok = _search_deep_var.set(deep)
     meta_tok = _search_meta_var.set(meta_sink)
     try:
         if deep:
-            history_res, library_matches = await asyncio.gather(history_coro, mirror_coro)
+            history_res, (grabbed_hashes, grabbed_titles), library_matches = await asyncio.gather(
+                _load_grab_history(vault_unlocked=vault_unlocked, db=db),
+                active_coro,
+                mirror_coro,
+            )
         else:
             prowlarr_coro = _fetch_prowlarr_with_cache(
                 query=query,
@@ -325,15 +367,14 @@ async def _execute_live_search(
                 limit=limit,
                 expand_format=expand_format,
             )
-            raw_results, history_res, library_matches = await asyncio.gather(
+            raw_results, (grabbed_hashes, grabbed_titles), library_matches = await asyncio.gather(
                 prowlarr_coro,
-                history_coro,
+                active_coro,
                 mirror_coro,
             )
+            history_res = []
 
         history_rows = history_res or []
-        grabbed_hashes = {h[0].lower() for h in history_rows if h[0]}
-        grabbed_titles = {h[1].lower() for h in history_rows if h[1]}
 
         if deep:
             norm_q = _normalize_title(query)
@@ -516,9 +557,9 @@ async def stream_search_results(
     async def _event_stream() -> AsyncIterator[str]:
         started_mono = time.monotonic()
 
-        library_matches, history_res, persistent_hits = await asyncio.gather(
+        library_matches, (grabbed_hashes, grabbed_titles), persistent_hits = await asyncio.gather(
             _library_lookup(q, effective_category, vault_unlocked),
-            _load_grab_history(vault_unlocked=vault_unlocked, db=None),
+            _load_active_torrent_keys(vault_unlocked=vault_unlocked),
             query_release_cache(
                 query=q,
                 category=effective_category,
@@ -538,9 +579,8 @@ async def stream_search_results(
         safe_library = [
             m for m in library_matches if local_vault_unlocked or str(m.get("service") or "").lower() != "whisparr"
         ]
-        history_rows = history_res or []
-        grabbed_hashes = {h[0].lower() for h in history_rows if h[0]}
-        grabbed_titles = {h[1].lower() for h in history_rows if h[1]}
+        if local_vault_unlocked != vault_unlocked:
+            grabbed_hashes, grabbed_titles = set(), set()
 
         cached_entry, cache_status = search_cache.get_swr(local_cache_key) if use_shared_cache else (None, "miss")
         seen_keys: set[str] = set()
@@ -567,7 +607,9 @@ async def stream_search_results(
                     stale_persistent_keys.add(dkey)
                     if guid:
                         stale_persistent_guids.add(guid)
-                sent_rows.append(dict(item))
+                row_copy = dict(item)
+                row_copy["already_grabbed"] = _is_already_grabbed(row_copy, grabbed_hashes, grabbed_titles)
+                sent_rows.append(row_copy)
 
         if persistent_hits:
             actionable_persistent = _annotate_actionable_releases(persistent_hits, grabbed_hashes, grabbed_titles)
@@ -585,7 +627,9 @@ async def stream_search_results(
                 if guid:
                     seen_guids.add(guid)
                     stale_persistent_guids.add(guid)
-                sent_rows.append(dict(item))
+                row_copy = dict(item)
+                row_copy["already_grabbed"] = _is_already_grabbed(row_copy, grabbed_hashes, grabbed_titles)
+                sent_rows.append(row_copy)
 
         serialized_local = [_serialize_search_item(r, session, local_vault_unlocked) for r in sent_rows]
         yield _format_sse(
@@ -920,7 +964,11 @@ async def perform_search(
     cached_entry, _cache_status = search_cache.get_swr(cache_key, refresh_factory=_bg_refresh_factory)
 
     if cached_entry is not None:
-        all_enriched, ai_summary = cached_entry
+        cached_rows, ai_summary = cached_entry
+        active_hashes, active_titles = await _load_active_torrent_keys(vault_unlocked=vault_unlocked)
+        all_enriched = [
+            {**row, "already_grabbed": _is_already_grabbed(row, active_hashes, active_titles)} for row in cached_rows
+        ]
     else:
         all_enriched, ai_summary = await _execute_live_search(
             query=payload.query,

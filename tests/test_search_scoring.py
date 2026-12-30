@@ -495,3 +495,45 @@ async def test_local_fts5_suggest_and_vault_isolation():
         assert unlocked_res.status_code == 200
         unlocked_titles = [it["title"] for it in unlocked_res.json()]
         assert "Solaris XXX Uncut 2160p" in unlocked_titles
+
+
+@pytest.mark.asyncio
+async def test_already_grabbed_tracks_live_qbit_queue(monkeypatch):
+    from backend.app.routers import search as search_router
+
+    active_hash = "ab" * 20
+    stale_hash = "cd" * 20
+
+    async def fake_visible(*, vault_unlocked: bool):
+        return [{"hash": active_hash, "name": "Example.Film.2026.2160p.WEB-DL.H265.mkv", "category": "Movies"}]
+
+    monkeypatch.setattr(search_router, "get_visible_torrents", fake_visible)
+    active_hashes, active_titles = await search_router._load_active_torrent_keys(vault_unlocked=False)
+    annotated = search_router._annotate_actionable_releases(
+        [
+            {
+                "title": "Example.Film.2026.2160p.WEB-DL.H265",
+                "info_hash": stale_hash,
+                "download_url": "https://example.invalid/1.torrent",
+            },
+            {
+                "title": "Other.Film.2026.2160p.WEB-DL.H265",
+                "info_hash": active_hash,
+                "download_url": "https://example.invalid/2.torrent",
+            },
+            {
+                "title": "Deleted.Film.2026.2160p.WEB-DL.H265",
+                "info_hash": "ef" * 20,
+                "download_url": "https://example.invalid/3.torrent",
+            },
+        ],
+        active_hashes,
+        active_titles,
+    )
+    by_title = {r["title"]: r["already_grabbed"] for r in annotated}
+    # Matched by stripped .mkv torrent name
+    assert by_title["Example.Film.2026.2160p.WEB-DL.H265"] is True
+    # Matched by live info_hash
+    assert by_title["Other.Film.2026.2160p.WEB-DL.H265"] is True
+    # Deleted / absent from qBittorrent -> False even if it was in GrabHistory
+    assert by_title["Deleted.Film.2026.2160p.WEB-DL.H265"] is False
