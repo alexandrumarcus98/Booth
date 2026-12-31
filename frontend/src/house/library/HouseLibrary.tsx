@@ -1,12 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useRefreshLibraryMutation } from '@/app/api';
-import { CloseIcon, FiltersIcon, RefreshIcon } from '@/components/ui';
+import {
+  CloseIcon,
+  FiltersIcon,
+  RefreshIcon,
+  TableIcon,
+  VirtualDataTable,
+  type DataColumn,
+} from '@/components/ui';
 import { Artwork } from '@/house/ui/Artwork';
 import type { LibraryResponse, PlaybackProgressItem } from '@/types/api';
 import {
   buildLibraryCounts,
   filterAndSortLibrary,
   type HouseLibraryAvailability,
+  type HouseLibraryEntry,
   type HouseLibraryQuality,
   type HouseLibrarySort,
   type HouseLibraryTab,
@@ -161,6 +169,122 @@ export function HouseLibrary({
   const visible = filtered.slice(0, shown);
   const remaining = Math.max(0, filtered.length - visible.length);
 
+  const libraryColumns = useMemo<DataColumn<HouseLibraryEntry>[]>(
+    () => [
+      {
+        id: 'title',
+        label: 'Title',
+        primary: true,
+        hideable: false,
+        width: 'minmax(220px, 2.5fr)',
+        accessor: (e) => e.title,
+        render: (e) => (
+          <button type="button" className="vdt-title-btn" onClick={() => onOpenTitle(e.titleId)}>
+            {e.title}
+          </button>
+        ),
+      },
+      {
+        id: 'kind',
+        label: 'Type',
+        width: '100px',
+        accessor: (e) => (e.kind === 'adult' ? 'Vault' : e.kind === 'tv' ? 'Show' : 'Movie'),
+        filterKind: 'select',
+        render: (e) => (
+          <span className="ws-detail-badge">
+            {e.kind === 'adult' ? 'Vault' : e.kind === 'tv' ? 'Show' : 'Movie'}
+          </span>
+        ),
+      },
+      {
+        id: 'year',
+        label: 'Year',
+        width: '90px',
+        numeric: true,
+        accessor: (e) => e.year,
+        filterKind: 'number-min',
+        filterPlaceholder: 'Min year',
+        render: (e) => e.year ?? '—',
+      },
+      {
+        id: 'resolution',
+        label: 'Quality',
+        width: '110px',
+        accessor: (e) => e.resolution || '',
+        filterKind: 'select',
+        render: (e) => e.resolution || '—',
+      },
+      {
+        id: 'status',
+        label: 'Status',
+        width: '140px',
+        accessor: (e) => (e.hasFile ? 'Downloaded' : 'Missing'),
+        filterKind: 'select',
+        filterOptions: [
+          { value: 'Downloaded', label: 'Downloaded' },
+          { value: 'Missing', label: 'Missing' },
+        ],
+        render: (e) => (
+          <span className={`ws-detail-badge${e.hasFile ? ' is-ok' : ' is-accent is-problem'}`}>
+            {e.hasFile ? 'Downloaded' : 'Missing'}
+          </span>
+        ),
+      },
+      {
+        id: 'episodes',
+        label: 'Episodes',
+        width: '100px',
+        numeric: true,
+        defaultVisible: false,
+        accessor: (e) => e.episodeCount,
+        filterKind: 'number-min',
+        filterPlaceholder: 'Min eps',
+        render: (e) => (e.episodeCount ? e.episodeCount : '—'),
+      },
+      {
+        id: 'fact',
+        label: 'Details',
+        width: '160px',
+        defaultVisible: false,
+        accessor: (e) => e.fact || '',
+        filterKind: 'text',
+        render: (e) => <span className="vdt-sub">{e.fact || '—'}</span>,
+      },
+      {
+        id: 'added',
+        label: 'Added',
+        width: '120px',
+        numeric: true,
+        accessor: (e) => (e.addedAt > 0 ? e.addedAt : null),
+        sortValue: (e) => (e.addedAt > 0 ? e.addedAt : null),
+        render: (e) => {
+          if (!e.addedAt || e.addedAt <= 0) return '—';
+          const ms = e.addedAt > 1e12 ? e.addedAt : e.addedAt * 1000;
+          const d = new Date(ms);
+          return Number.isNaN(d.getTime())
+            ? '—'
+            : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+        },
+      },
+      {
+        id: 'source',
+        label: 'Source',
+        width: '110px',
+        defaultVisible: false,
+        accessor: (e) => {
+          const prefix = e.titleId.split(':')[0] || 'direct';
+          return prefix === 'qb' ? 'Direct' : prefix.charAt(0).toUpperCase() + prefix.slice(1);
+        },
+        filterKind: 'select',
+        render: (e) => {
+          const prefix = e.titleId.split(':')[0] || 'direct';
+          return prefix === 'qb' ? 'Direct' : prefix.charAt(0).toUpperCase() + prefix.slice(1);
+        },
+      },
+    ],
+    [onOpenTitle],
+  );
+
   const tabs: Array<{ key: HouseLibraryTab; label: string; count: number }> = [
     { key: 'all', label: 'All', count: counts.all },
     { key: 'movies', label: 'Movies', count: counts.movies },
@@ -191,6 +315,16 @@ export function HouseLibrary({
             <option value="name">Name</option>
             <option value="year">Year</option>
           </select>
+
+          <button
+            type="button"
+            className={`hl-quiet-btn${view === 'table' ? ' is-active' : ''}`}
+            aria-pressed={view === 'table'}
+            onClick={() => setView((v) => (v === 'table' ? 'posters' : 'table'))}
+          >
+            <TableIcon />
+            <span>Table</span>
+          </button>
 
           <button
             type="button"
@@ -306,6 +440,13 @@ export function HouseLibrary({
                 >
                   List
                 </button>
+                <button
+                  type="button"
+                  className={`hl-quiet-btn${view === 'table' ? ' is-active' : ''}`}
+                  onClick={() => setView('table')}
+                >
+                  Table
+                </button>
               </div>
             </div>
 
@@ -420,7 +561,21 @@ export function HouseLibrary({
         </ul>
       )}
 
-      {remaining > 0 && (
+      {view === 'table' && filtered.length > 0 && (
+        <VirtualDataTable<HouseLibraryEntry>
+          rows={filtered}
+          getRowKey={(entry) => entry.titleId}
+          ariaLabel="Library table"
+          storageKey="booth_vdt_cols_library"
+          searchPlaceholder="Filter library rows…"
+          initialSort={{ columnId: 'added', direction: 'desc' }}
+          resetFiltersKey={vaultUnlocked}
+          onRowClick={(entry) => onOpenTitle(entry.titleId)}
+          columns={libraryColumns}
+        />
+      )}
+
+      {view !== 'table' && remaining > 0 && (
         <div className="hl-show-more">
           <button
             type="button"
