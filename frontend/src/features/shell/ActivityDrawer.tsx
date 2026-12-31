@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BellIcon, CloseIcon, MoonIcon, SegmentedTabs, SunIcon } from '@/components/ui';
+import { BellIcon, CloseIcon, SegmentedTabs } from '@/components/ui';
 import {
   type ActivityEvent,
   type ActivityFilter,
@@ -15,9 +15,6 @@ export interface ActivityDrawerProps {
   unreadCount: number;
   loading: boolean;
   error: string | null;
-  theme: 'light' | 'dark';
-  onToggleTheme: () => void;
-  hideThemeToggle?: boolean;
   lastSeenMs: number;
   onMarkAllRead: () => void;
 }
@@ -32,9 +29,6 @@ export default function ActivityDrawer({
   unreadCount,
   loading,
   error,
-  theme,
-  onToggleTheme,
-  hideThemeToggle = false,
   lastSeenMs,
   onMarkAllRead,
 }: ActivityDrawerProps) {
@@ -140,17 +134,6 @@ export default function ActivityDrawer({
             )}
           </div>
           <div className="ws-drawer-head-actions">
-            {!hideThemeToggle && (
-              <button
-                type="button"
-                className="bp-icon-btn"
-                onClick={onToggleTheme}
-                aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
-                title={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
-              >
-                {theme === 'light' ? <MoonIcon /> : <SunIcon />}
-              </button>
-            )}
             <button
               ref={closeBtnRef}
               type="button"

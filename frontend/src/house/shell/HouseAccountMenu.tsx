@@ -12,11 +12,10 @@ export interface HouseAccountMenuProps {
   onOpenActivity: () => void;
   onOpenSettings: () => void;
   onNavigate: (tab: 'account' | 'maintenance' | 'admin') => void;
-  onToggleLook: () => void;
   onLogout: () => void;
 }
 
-/** Account popover for House lights collecting Activity, Account, Health, Admin, Settings, Jellyfin, New look, Sign out. */
+/** Account popover for House lights collecting Activity, Account, Health, Admin, Settings, Jellyfin, Sign out. */
 export function HouseAccountMenu({
   id,
   menuOpen,
@@ -31,7 +30,6 @@ export function HouseAccountMenu({
   onOpenActivity,
   onOpenSettings,
   onNavigate,
-  onToggleLook,
   onLogout,
 }: HouseAccountMenuProps) {
   return (
@@ -82,10 +80,6 @@ export function HouseAccountMenu({
           Jellyfin
         </a>
       )}
-      <button type="button" className="hl-menu-item" onClick={onToggleLook}>
-        <span>New look</span>
-        <span className="hl-menu-badge">On</span>
-      </button>
       <button
         type="button"
         className="hl-menu-item hl-menu-item--signout"

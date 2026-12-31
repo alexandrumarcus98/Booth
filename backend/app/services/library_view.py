@@ -11,7 +11,6 @@ from typing import Any
 from backend.app.services.library_mirror import (
     TorrentTitle,
     _find_matching_entry,
-    attach_direct_movie_posters,
     describe_torrent,
     get_last_good_qbit_torrents,
     get_library_overview_from_mirror,
@@ -115,7 +114,6 @@ async def load_library_with_torrents(
         vault_unlocked=vault_unlocked,
         qbit_stale=qbit_stale,
     )
-    merged = await attach_direct_movie_posters(merged)
     merged = await _attach_title_facts(merged, vault_unlocked=vault_unlocked)
     merged = await asyncio.to_thread(attach_vault_covers, merged, vault_unlocked)
     return merged, torrents

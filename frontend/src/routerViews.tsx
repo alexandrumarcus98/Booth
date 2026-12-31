@@ -6,7 +6,6 @@ import {
   loadSessionThunk,
 } from '@/app/authSlice';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
-import { applyLook } from '@/app/lookSlice';
 import { toggleTheme } from '@/app/themeSlice';
 import { applyTheme } from '@/lib/theme';
 import type { WorkspaceTab } from '@/types/api';
@@ -29,7 +28,7 @@ export function RootLayout() {
 
   useEffect(() => {
     if (!auth?.authenticated) {
-      applyLook('classic', false, false);
+      document.documentElement.classList.remove('house');
     }
   }, [auth?.authenticated]);
 
@@ -78,8 +77,6 @@ export function IndexView() {
         isHome
         auth={auth}
         authConfig={authConfig}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
         onLoggedOut={handleLoggedOut}
       />
     );
@@ -137,12 +134,7 @@ export function WorkspaceRouteView({
   const dispatch = useAppDispatch();
   const auth = useAppSelector((state) => state.auth.session);
   const authConfig = useAppSelector((state) => state.auth.config);
-  const theme = useAppSelector((state) => state.theme.mode);
   const navigate = useNavigate();
-
-  const handleToggleTheme = useCallback(() => {
-    dispatch(toggleTheme());
-  }, [dispatch]);
 
   const handleLoggedOut = useCallback(() => {
     dispatch(clearSession());
@@ -165,8 +157,6 @@ export function WorkspaceRouteView({
       initialSettingsOpen={initialSettingsOpen}
       auth={auth}
       authConfig={authConfig}
-      theme={theme}
-      onToggleTheme={handleToggleTheme}
       onLoggedOut={handleLoggedOut}
     />
   );
@@ -186,12 +176,7 @@ export function TitleRouteView() {
   const dispatch = useAppDispatch();
   const auth = useAppSelector((state) => state.auth.session);
   const authConfig = useAppSelector((state) => state.auth.config);
-  const theme = useAppSelector((state) => state.theme.mode);
   const navigate = useNavigate();
-
-  const handleToggleTheme = useCallback(() => {
-    dispatch(toggleTheme());
-  }, [dispatch]);
 
   const handleLoggedOut = useCallback(() => {
     dispatch(clearSession());
@@ -210,8 +195,6 @@ export function TitleRouteView() {
       titleId={titleId}
       auth={auth}
       authConfig={authConfig}
-      theme={theme}
-      onToggleTheme={handleToggleTheme}
       onLoggedOut={handleLoggedOut}
     />
   );
