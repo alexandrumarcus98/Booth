@@ -22,7 +22,6 @@ dependencies = [
     "httpx[http2]>=0.28.1",
     "asyncssh>=2.24.1",
     "sentry-sdk[fastapi]>=2.75.0",
-    "orjson>=3.13.0",
     "webauthn>=3.0.1",
 ]
 

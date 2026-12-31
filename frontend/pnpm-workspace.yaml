@@ -1,3 +1,6 @@
 allowBuilds:
   '@parcel/watcher': false
   esbuild: true
+overrides:
+  # openapi-typescript's @redocly/openapi-core pins js-yaml to an exact version with a known advisory.
+  js-yaml@4.3.2: ^4.3.3
