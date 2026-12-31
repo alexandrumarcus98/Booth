@@ -22,7 +22,6 @@ async def _clean_state(monkeypatch):
     async with engine.begin() as conn:
         await conn.execute(text("DELETE FROM library_items"))
         await conn.execute(text("DELETE FROM title_facts"))
-        await conn.execute(text("DELETE FROM movie_posters"))
 
     async def no_sync():
         return {}

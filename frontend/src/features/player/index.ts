@@ -1,2 +1,2 @@
-export { default } from './TheaterModal';
-export { default as TheaterModal } from './TheaterModal';
+export { usePlayback } from './usePlayback';
+export { useOpenSubtitles } from './useOpenSubtitles';

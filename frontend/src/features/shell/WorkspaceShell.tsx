@@ -3,25 +3,17 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { muuviesApi, useGetLibraryQuery } from '@/app/api';
 import { logoutThunk } from '@/app/authSlice';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
-import { applyLook, toggleLook } from '@/app/lookSlice';
 import { store } from '@/app/store';
 import { lockVaultThunk } from '@/app/vaultSlice';
 import type {
   AuthConfigResponse,
   AuthMeResponse,
-  ThemeMode,
   WorkspaceTab,
 } from '@/types/api';
-import { DownloadsView } from '@/features/downloads';
-import { IdleLibraryView, LibraryView, SearchView } from '@/features/search';
 import { MaintenanceView } from '@/features/maintenance';
 import { AdminView } from '@/features/admin';
-import { TheaterModal } from '@/features/player';
-import {
-  SettingsModal,
-  VaultModal,
-} from '@/features/vault';
-import { LoadingBar } from '@/components/ui';
+import { SettingsModal, VaultModal } from '@/features/vault';
+import AccountView from '@/features/account/AccountView';
 import { HouseDownloads } from '@/house/downloads/HouseDownloads';
 import { HouseHome } from '@/house/home/HouseHome';
 import { titleColourFor } from '@/house/home/homeModel';
@@ -32,13 +24,9 @@ import { HouseAccountMenu } from '@/house/shell/HouseAccountMenu';
 import { HouseShell } from '@/house/shell/HouseShell';
 import { offlineNotice, type LocalLibrarySuggestionSource } from '@/house/shell/shellModel';
 import { HouseTitlePage } from '@/house/title/HouseTitlePage';
-import { gsap, useGSAP, prefersReducedMotion } from '@/motion/gsap';
 import '@/styles/motion.scss';
 import '@/styles/workspace.scss';
 import ActivityDrawer from './ActivityDrawer';
-import AccountView from '@/features/account/AccountView';
-import { AccountMenu } from './AccountMenu';
-import { BottomTabs, TopBar } from './TopBar';
 import {
   readActivitySeenMs,
   readInitialQuery,
@@ -55,8 +43,6 @@ interface WorkspaceShellProps {
   initialSettingsOpen?: boolean;
   auth: AuthMeResponse;
   authConfig: AuthConfigResponse;
-  theme: ThemeMode;
-  onToggleTheme: () => void;
   onLoggedOut: () => void;
 }
 
@@ -67,8 +53,6 @@ export default function WorkspaceShell({
   initialSettingsOpen = false,
   auth,
   authConfig,
-  theme,
-  onToggleTheme,
   onLoggedOut,
 }: WorkspaceShellProps) {
   const dispatch = useAppDispatch();
@@ -76,8 +60,6 @@ export default function WorkspaceShell({
   const routeSearch = useSearch({ strict: false }) as SearchRouteParams;
   const isAdmin = auth.role === 'admin';
   const loggingOut = useAppSelector((state) => state.auth.loggingOut);
-  const look = useAppSelector((state) => state.look.mode);
-  const isHouse = look === 'house';
 
   const [pendingQuery] = useState<string>(readInitialQuery);
   const theaterWatch = routeSearch.watch;
@@ -92,17 +74,17 @@ export default function WorkspaceShell({
   const [activitySeenMs, setActivitySeenMs] = useState<number>(readActivitySeenMs);
   const [settingsModalOpen, setSettingsModalOpen] = useState(initialSettingsOpen);
 
-  // Sync html.house only while signed-in WorkspaceShell is mounted.
+  // Apply html.house strictly while the signed-in shell is mounted so Landing and Auth stay untouched.
   useEffect(() => {
-    applyLook(look, true, false);
+    document.documentElement.classList.add('house');
     return () => {
-      applyLook('classic', false, false);
+      document.documentElement.classList.remove('house');
     };
-  }, [look]);
+  }, []);
 
-  // Redirect /?q=... or pending landing search straight to /search when House lights is active.
+  // Redirect /?q=... or pending landing search straight to /search.
   useEffect(() => {
-    if (!isHouse || !isHome) return;
+    if (!isHome) return;
     const redirectQ = routeSearch.q || pendingQuery;
     if (!redirectQ) return;
     void navigate({
@@ -114,7 +96,7 @@ export default function WorkspaceShell({
       })) as never,
       replace: true,
     });
-  }, [isHouse, isHome, navigate, pendingQuery, routeSearch.q]);
+  }, [isHome, navigate, pendingQuery, routeSearch.q]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -141,12 +123,6 @@ export default function WorkspaceShell({
       void navigate({ to: '/library' });
     }
   }, [navigate]);
-
-  const handleToggleLook = useCallback(() => {
-    const next = look === 'house' ? 'classic' : 'house';
-    dispatch(toggleLook());
-    applyLook(next, true, true);
-  }, [dispatch, look]);
 
   const handleSelectTab = useCallback(
     (tab: Exclude<WorkspaceTab, 'settings'>) => {
@@ -319,7 +295,7 @@ export default function WorkspaceShell({
     data: houseLibrary = null,
     error: houseLibraryErrorObj,
     isLoading: houseLibraryLoading,
-  } = useGetLibraryQuery(vaultUnlocked, { skip: !isHouse });
+  } = useGetLibraryQuery(vaultUnlocked);
 
   const houseLibraryError =
     houseLibraryErrorObj &&
@@ -331,7 +307,7 @@ export default function WorkspaceShell({
         : null;
 
   const libraryTitles = useMemo<LocalLibrarySuggestionSource[]>(() => {
-    if (!isHouse || !houseLibrary) return [];
+    if (!houseLibrary) return [];
     const list: LocalLibrarySuggestionSource[] = [];
     for (const item of houseLibrary.movies ?? []) {
       list.push({ title: item.title, year: item.year, isAdult: false });
@@ -345,14 +321,13 @@ export default function WorkspaceShell({
       }
     }
     return list;
-  }, [houseLibrary, isHouse, vaultUnlocked]);
+  }, [houseLibrary, vaultUnlocked]);
 
   const handleLockVault = useCallback(() => {
     void dispatch(lockVaultThunk());
   }, [dispatch]);
 
   const activeDownloadsCount = telemetry?.active_torrents_count ?? queue.length;
-  const offlineServices = (telemetry?.services || []).filter((svc) => !svc.connected);
   const offlineMessage = useMemo(() => offlineNotice(telemetry?.services), [telemetry?.services]);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -364,11 +339,7 @@ export default function WorkspaceShell({
     };
     const onPointer = (e: PointerEvent) => {
       const target = e.target as Element;
-      if (
-        !menuRef.current?.contains(target) &&
-        !target.closest?.('.bp-bottomtabs') &&
-        !target.closest?.('.hl-bottombar')
-      ) {
+      if (!menuRef.current?.contains(target) && !target.closest?.('.hl-bottombar')) {
         setMenuOpen(false);
       }
     };
@@ -380,23 +351,9 @@ export default function WorkspaceShell({
     };
   }, [menuOpen]);
 
-  // Short fade-and-rise when switching sections in classic mode.
-  const mainRef = useRef<HTMLElement>(null);
-  useGSAP(
-    () => {
-      if (isHouse || !mainRef.current || prefersReducedMotion()) return;
-      gsap.fromTo(
-        mainRef.current.children,
-        { autoAlpha: 0, y: 16 },
-        { autoAlpha: 1, y: 0, duration: 0.5, ease: 'expo.out', stagger: 0.06, clearProps: 'transform,opacity,visibility' },
-      );
-    },
-    { dependencies: [activeTab, isHouse], scope: mainRef },
-  );
-
   const activePlayerColour = useMemo(() => {
     const fallback = titleColourFor(theaterTarget?.title ?? '', null);
-    if (!isHouse || !theaterTarget) return fallback;
+    if (!theaterTarget) return fallback;
     const targetId = theaterTarget.itemId;
     if (targetId.startsWith('whisparr:')) return fallback;
     if (houseLibrary) {
@@ -406,7 +363,8 @@ export default function WorkspaceShell({
       ];
       for (const [service, items] of groups) {
         for (const item of items) {
-          const qualified = item.title_id ?? (String(item.id).startsWith('qb:') ? String(item.id) : `${service}:${item.id}`);
+          const qualified =
+            item.title_id ?? (String(item.id).startsWith('qb:') ? String(item.id) : `${service}:${item.id}`);
           if (
             qualified === targetId ||
             String(item.id) === targetId ||
@@ -418,24 +376,16 @@ export default function WorkspaceShell({
       }
     }
     return fallback;
-  }, [houseLibrary, isHouse, theaterTarget]);
+  }, [houseLibrary, theaterTarget]);
 
   const sharedModals = (
     <>
-      {isHouse ? (
-        <HousePlayer
-          itemId={theaterTarget?.itemId ?? null}
-          title={theaterTarget?.title ?? ''}
-          titleColour={activePlayerColour}
-          onClose={handleClosePlayer}
-        />
-      ) : (
-        <TheaterModal
-          itemId={theaterTarget?.itemId ?? null}
-          title={theaterTarget?.title ?? ''}
-          onClose={handleClosePlayer}
-        />
-      )}
+      <HousePlayer
+        itemId={theaterTarget?.itemId ?? null}
+        title={theaterTarget?.title ?? ''}
+        titleColour={activePlayerColour}
+        onClose={handleClosePlayer}
+      />
 
       <VaultModal
         open={vaultModalOpen}
@@ -451,9 +401,6 @@ export default function WorkspaceShell({
         unreadCount={activityUnreadCount}
         loading={activityLoading}
         error={activityError}
-        theme={theme}
-        onToggleTheme={onToggleTheme}
-        hideThemeToggle={isHouse}
         lastSeenMs={activitySeenMs}
         onMarkAllRead={handleMarkActivityRead}
       />
@@ -469,29 +416,65 @@ export default function WorkspaceShell({
     </>
   );
 
-  const nonHomeContent = (
-    <>
-      {activeTab === 'search' &&
-        (isHouse ? (
-          <HouseSearch
-            library={houseLibrary}
-            vaultUnlocked={vaultUnlocked}
-            initialQuery={routeSearch.q ? undefined : pendingQuery}
-            urlSearch={{
-              q: routeSearch.q,
-              cat: routeSearch.cat,
-              fmt: routeSearch.fmt,
-              sort: routeSearch.sort,
-              page: routeSearch.page,
-            }}
-            onSyncSearchParams={handleSyncSearchParams}
-            onOpenTitle={handleOpenTitle}
-            onOpenPlayer={handleOpenPlayer}
-            onPrefetchManifest={handlePrefetchManifest}
-          />
-        ) : (
-          <div className="bp-list" style={{ gap: '16px' }}>
-            <SearchView
+  const accountMenu = (
+    <HouseAccountMenu
+      id="hl-account-menu"
+      menuOpen={menuOpen}
+      username={auth.username}
+      email={auth.email}
+      isAdmin={isAdmin}
+      activityUnreadCount={activityUnreadCount}
+      offlineMessage={offlineMessage}
+      jellyfinUrl={telemetry?.jellyfin_web_url}
+      loggingOut={loggingOut}
+      onCloseMenu={() => setMenuOpen(false)}
+      onOpenActivity={() => setActivityDrawerOpen(true)}
+      onOpenSettings={() => setSettingsModalOpen(true)}
+      onNavigate={(tab) => handleSelectTab(tab)}
+      onLogout={() => void handleLogout()}
+    />
+  );
+
+  return (
+    <HouseShell
+      isHome={isHome}
+      activeTab={activeTab}
+      vaultUnlocked={vaultUnlocked}
+      vaultExpiresIn={vaultExpiresIn}
+      username={auth.username}
+      activeDownloadsCount={activeDownloadsCount}
+      offlineMessage={offlineMessage}
+      loading={activeTab === 'maintenance' && maintenanceLoading}
+      libraryTitles={libraryTitles}
+      menuOpen={menuOpen}
+      menuRef={menuRef}
+      accountMenu={accountMenu}
+      onGoHome={handleGoHome}
+      onSelectTab={handleSelectTab}
+      onSubmitSearch={handleRunSearch}
+      onOpenVault={() => setVaultModalOpen(true)}
+      onLockVault={handleLockVault}
+      onToggleMenu={() => setMenuOpen((v) => !v)}
+      modals={sharedModals}
+    >
+      {isHome ? (
+        <HouseHome
+          library={houseLibrary}
+          libraryLoading={houseLibraryLoading}
+          libraryError={houseLibraryError}
+          playbackItems={playbackItems}
+          vaultUnlocked={vaultUnlocked}
+          onOpenTitle={handleOpenTitle}
+          onOpenPlayer={handleOpenPlayer}
+          onPrefetchManifest={handlePrefetchManifest}
+          onOpenLibrary={() => handleSelectTab('library')}
+          onOpenSearch={() => handleSelectTab('search')}
+        />
+      ) : (
+        <>
+          {activeTab === 'search' && (
+            <HouseSearch
+              library={houseLibrary}
               vaultUnlocked={vaultUnlocked}
               initialQuery={routeSearch.q ? undefined : pendingQuery}
               urlSearch={{
@@ -502,250 +485,79 @@ export default function WorkspaceShell({
                 page: routeSearch.page,
               }}
               onSyncSearchParams={handleSyncSearchParams}
+              onOpenTitle={handleOpenTitle}
               onOpenPlayer={handleOpenPlayer}
               onPrefetchManifest={handlePrefetchManifest}
             />
-            <IdleLibraryView
-              vaultUnlocked={vaultUnlocked}
+          )}
+
+          {activeTab === 'library' && (
+            <HouseLibrary
+              library={houseLibrary}
+              libraryLoading={houseLibraryLoading}
+              libraryError={houseLibraryError}
               playbackItems={playbackItems}
+              vaultUnlocked={vaultUnlocked}
+              onOpenTitle={handleOpenTitle}
+            />
+          )}
+
+          {activeTab === 'title' && titleId && (
+            <HouseTitlePage
+              titleId={titleId}
+              library={houseLibrary}
+              vaultUnlocked={vaultUnlocked}
+              onBack={handleGoBack}
+              onOpenLibrary={() => handleSelectTab('library')}
               onOpenPlayer={handleOpenPlayer}
               onPrefetchManifest={handlePrefetchManifest}
-              onRunSearch={handleRunSearch}
             />
-          </div>
-        ))}
-
-      {activeTab === 'library' &&
-        (isHouse ? (
-          <HouseLibrary
-            library={houseLibrary}
-            libraryLoading={houseLibraryLoading}
-            libraryError={houseLibraryError}
-            playbackItems={playbackItems}
-            vaultUnlocked={vaultUnlocked}
-            onOpenTitle={handleOpenTitle}
-          />
-        ) : (
-          <LibraryView
-            vaultUnlocked={vaultUnlocked}
-            onOpenPlayer={handleOpenPlayer}
-            onPrefetchManifest={handlePrefetchManifest}
-          />
-        ))}
-
-      {activeTab === 'title' && titleId && (
-        <HouseTitlePage
-          titleId={titleId}
-          library={houseLibrary}
-          vaultUnlocked={vaultUnlocked}
-          onBack={handleGoBack}
-          onOpenLibrary={() => handleSelectTab('library')}
-          onOpenPlayer={handleOpenPlayer}
-          onPrefetchManifest={handlePrefetchManifest}
-        />
-      )}
-
-      {activeTab === 'downloads' &&
-        (isHouse ? (
-          <HouseDownloads
-            queue={queue}
-            loading={queueLoading}
-            telemetry={telemetry}
-            library={houseLibrary}
-            vaultUnlocked={vaultUnlocked}
-            onRefresh={() => void fetchTelemetryAndQueue()}
-            onOpenPlayer={handleOpenPlayer}
-            onOpenTitle={handleOpenTitle}
-            onOpenSearch={(q) => handleRunSearch(q ?? '')}
-          />
-        ) : (
-          <DownloadsView
-            queue={queue}
-            loading={queueLoading}
-            telemetry={telemetry}
-            vaultUnlocked={vaultUnlocked}
-            onRefresh={() => void fetchTelemetryAndQueue()}
-            onOpenPlayer={handleOpenPlayer}
-          />
-        ))}
-
-      {activeTab === 'maintenance' && (
-        <MaintenanceView
-          report={maintenanceReport}
-          loading={maintenanceLoading}
-          telemetry={telemetry}
-          onRefresh={(force) => void fetchMaintenanceReport(Boolean(force))}
-        />
-      )}
-
-      {activeTab === 'account' && (
-        <AccountView
-          username={auth.username}
-          email={auth.email}
-          isAdmin={isAdmin}
-          vaultUnlocked={vaultUnlocked}
-          loggingOut={loggingOut}
-          showTmdbCredit={isHouse}
-          onOpenVault={() => setVaultModalOpen(true)}
-          onOpenAdmin={() => handleSelectTab('admin')}
-          onLogout={() => void handleLogout()}
-        />
-      )}
-
-      {activeTab === 'admin' && isAdmin && (
-        <AdminView
-          currentUsername={auth.username}
-          onOpenSettings={() => setSettingsModalOpen(true)}
-        />
-      )}
-    </>
-  );
-
-  if (isHouse) {
-    const houseAccountMenu = (
-      <HouseAccountMenu
-        id="hl-account-menu"
-        menuOpen={menuOpen}
-        username={auth.username}
-        email={auth.email}
-        isAdmin={isAdmin}
-        activityUnreadCount={activityUnreadCount}
-        offlineMessage={offlineMessage}
-        jellyfinUrl={telemetry?.jellyfin_web_url}
-        loggingOut={loggingOut}
-        onCloseMenu={() => setMenuOpen(false)}
-        onOpenActivity={() => setActivityDrawerOpen(true)}
-        onOpenSettings={() => setSettingsModalOpen(true)}
-        onNavigate={(tab) => handleSelectTab(tab)}
-        onToggleLook={handleToggleLook}
-        onLogout={() => void handleLogout()}
-      />
-    );
-
-    return (
-      <HouseShell
-        isHome={isHome}
-        activeTab={activeTab}
-        vaultUnlocked={vaultUnlocked}
-        vaultExpiresIn={vaultExpiresIn}
-        username={auth.username}
-        activeDownloadsCount={activeDownloadsCount}
-        offlineMessage={offlineMessage}
-        loading={activeTab === 'maintenance' && maintenanceLoading}
-        libraryTitles={libraryTitles}
-        menuOpen={menuOpen}
-        menuRef={menuRef}
-        accountMenu={houseAccountMenu}
-        onGoHome={handleGoHome}
-        onSelectTab={handleSelectTab}
-        onSubmitSearch={handleRunSearch}
-        onOpenVault={() => setVaultModalOpen(true)}
-        onLockVault={handleLockVault}
-        onToggleMenu={() => setMenuOpen((v) => !v)}
-        modals={sharedModals}
-      >
-        {isHome ? (
-          <HouseHome
-            library={houseLibrary}
-            libraryLoading={houseLibraryLoading}
-            libraryError={houseLibraryError}
-            playbackItems={playbackItems}
-            vaultUnlocked={vaultUnlocked}
-            onOpenTitle={handleOpenTitle}
-            onOpenPlayer={handleOpenPlayer}
-            onPrefetchManifest={handlePrefetchManifest}
-            onOpenLibrary={() => handleSelectTab('library')}
-            onOpenSearch={() => handleSelectTab('search')}
-          />
-        ) : (
-          nonHomeContent
-        )}
-      </HouseShell>
-    );
-  }
-
-  const accountMenu = (
-    <AccountMenu
-      id="ws-account-actions"
-      menuOpen={menuOpen}
-      username={auth.username}
-      email={auth.email}
-      isAdmin={isAdmin}
-      vaultUnlocked={vaultUnlocked}
-      loggingOut={loggingOut}
-      onCloseMenu={() => setMenuOpen(false)}
-      onOpenVault={() => setVaultModalOpen(true)}
-      onOpenSettings={() => setSettingsModalOpen(true)}
-      onNavigate={(tab) => handleSelectTab(tab)}
-      onToggleLook={handleToggleLook}
-      onLogout={() => void handleLogout()}
-    />
-  );
-
-  return (
-    <div className="bp-shell ws-layout">
-      <TopBar
-        activeTab={activeTab}
-        vaultUnlocked={vaultUnlocked}
-        vaultExpiresIn={vaultExpiresIn}
-        username={auth.username}
-        activityCount={activityUnreadCount}
-        activityDrawerOpen={activityDrawerOpen}
-        activeDownloadsCount={activeDownloadsCount}
-        offlineCount={offlineServices.length}
-        theme={theme}
-        menuOpen={menuOpen}
-        menuRef={menuRef}
-        accountMenu={accountMenu}
-        onSelectTab={handleSelectTab}
-        onOpenActivity={() => setActivityDrawerOpen(true)}
-        onOpenVault={() => setVaultModalOpen(true)}
-        onToggleTheme={onToggleTheme}
-        onToggleMenu={() => setMenuOpen((v) => !v)}
-      />
-
-      {/* Main Workspace Column */}
-      <div className="ws-main-col">
-        <LoadingBar active={activeTab === 'maintenance' && maintenanceLoading} />
-
-        <main ref={mainRef} className="ws-main">
-          {nonHomeContent}
-        </main>
-
-        {/* Status line (dashboard .status-meta): seedbox facts, and services only when one is down. */}
-        <footer className="ws-footer">
-          <span>{telemetry?.seedbox_host || 'Seedbox'}</span>
-          <span>DL {telemetry?.download_speed_formatted ?? '0 B/s'}</span>
-          <span>UL {telemetry?.upload_speed_formatted ?? '0 B/s'}</span>
-          <span>{telemetry?.free_disk_space_formatted ?? '—'} free</span>
-          {telemetry?.services && telemetry.services.length > 0 && (
-            offlineServices.length === 0 ? (
-              <span>All services up</span>
-            ) : (
-              offlineServices.map((svc) => (
-                <span key={svc.name} className="bp-accent" title={svc.status_code ? `HTTP ${svc.status_code}` : 'Offline'}>
-                  {svc.name} offline
-                </span>
-              ))
-            )
           )}
-          {telemetry?.jellyfin_web_url && (
-            <a href={telemetry.jellyfin_web_url} target="_blank" rel="noopener noreferrer" className="ws-footer-link">
-              Jellyfin
-            </a>
+
+          {activeTab === 'downloads' && (
+            <HouseDownloads
+              queue={queue}
+              loading={queueLoading}
+              telemetry={telemetry}
+              library={houseLibrary}
+              vaultUnlocked={vaultUnlocked}
+              onRefresh={() => void fetchTelemetryAndQueue()}
+              onOpenPlayer={handleOpenPlayer}
+              onOpenTitle={handleOpenTitle}
+              onOpenSearch={(q) => handleRunSearch(q ?? '')}
+            />
           )}
-        </footer>
-      </div>
 
-      <BottomTabs
-        activeTab={activeTab}
-        activeDownloadsCount={activeDownloadsCount}
-        menuOpen={menuOpen}
-        onSelectTab={handleSelectTab}
-        onToggleMenu={() => setMenuOpen((v) => !v)}
-      />
+          {activeTab === 'maintenance' && (
+            <MaintenanceView
+              report={maintenanceReport}
+              loading={maintenanceLoading}
+              telemetry={telemetry}
+              onRefresh={(force) => void fetchMaintenanceReport(Boolean(force))}
+            />
+          )}
 
-      {sharedModals}
-    </div>
+          {activeTab === 'account' && (
+            <AccountView
+              username={auth.username}
+              email={auth.email}
+              isAdmin={isAdmin}
+              vaultUnlocked={vaultUnlocked}
+              loggingOut={loggingOut}
+              onOpenVault={() => setVaultModalOpen(true)}
+              onOpenAdmin={() => handleSelectTab('admin')}
+              onLogout={() => void handleLogout()}
+            />
+          )}
+
+          {activeTab === 'admin' && isAdmin && (
+            <AdminView
+              currentUsername={auth.username}
+              onOpenSettings={() => setSettingsModalOpen(true)}
+            />
+          )}
+        </>
+      )}
+    </HouseShell>
   );
 }

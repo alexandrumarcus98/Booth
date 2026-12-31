@@ -21,7 +21,6 @@ async def _clean_tables(monkeypatch):
     async with engine.begin() as conn:
         await conn.execute(text("DELETE FROM library_items"))
         await conn.execute(text("DELETE FROM title_facts"))
-        await conn.execute(text("DELETE FROM movie_posters"))
     yield
 
 
@@ -148,10 +147,6 @@ async def test_adult_items_are_never_looked_up(monkeypatch):
         calls.append(title)
         return _lookup_result(title=title)
 
-    async def fake_poster(title, year):
-        calls.append(title)
-        return None
-
     async def no_sync():
         return {}
 
@@ -163,7 +158,6 @@ async def test_adult_items_are_never_looked_up(monkeypatch):
 
     await lm.replace_service_library_items("whisparr", [{"id": 1, "title": "Private Whisparr Item", "year": 2025}])
     monkeypatch.setattr(tf, "lookup_title_facts", fake_lookup)
-    monkeypatch.setattr(lm, "lookup_movie_poster", fake_poster)
     monkeypatch.setattr(lm, "sync_library_mirror", no_sync)
     monkeypatch.setattr(lm.qb_client, "get_queue_with_status", queue)
 
