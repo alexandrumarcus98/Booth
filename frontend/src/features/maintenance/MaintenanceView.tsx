@@ -277,7 +277,7 @@ export default function MaintenanceView({
           </div>
 
           {report?.low_disk_space ? (
-            <span className="ws-detail-badge is-accent">Low Disk Space</span>
+            <span className="ws-detail-badge is-accent is-problem">Low Disk Space</span>
           ) : null}
 
           {heavyFiles.length > 0 && (
@@ -331,7 +331,7 @@ export default function MaintenanceView({
                       </p>
                     ) : null}
                   </div>
-                  <span className={`ws-detail-badge${svc.connected ? ' is-ok' : ' is-accent'}`}>
+                  <span className={`ws-detail-badge${svc.connected ? ' is-ok' : ' is-accent is-problem'}`}>
                     {svc.connected ? 'Healthy' : 'Offline'}
                   </span>
                 </div>

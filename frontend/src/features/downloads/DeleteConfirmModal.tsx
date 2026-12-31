@@ -75,7 +75,7 @@ export function DeleteConfirmModal({
               </button>
               <button
                 type="button"
-                className="bp-pill bp-pill-accent"
+                className="bp-pill bp-pill-danger"
                 disabled={busy}
                 onClick={onConfirm}
               >
