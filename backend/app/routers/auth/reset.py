@@ -4,15 +4,16 @@ from __future__ import annotations
 
 from datetime import UTC
 
-from fastapi import Depends, HTTPException, Request, Response, status
+from fastapi import BackgroundTasks, Depends, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.database import get_db
+from backend.app.database import AsyncSessionLocal, get_db
 from backend.app.models import utcnow
 from backend.app.routers.auth._shared import (
     build_action_url,
     clear_session_cookie,
     hash_verification_token,
+    limit_account_email,
     router,
     set_reset_token,
 )
@@ -25,40 +26,36 @@ from backend.app.schemas import (
 from backend.app.security import (
     get_client_ip,
     hash_secret,
-    resend_limiter,
     set_user_token_version,
 )
 from backend.app.services import auth_db
 from backend.app.services.audit import audit_detail, audit_event
 
 
+async def _send_reset_if_account_exists(request: Request, email: str) -> None:
+    """Runs after the response, so its timing doesn't depend on whether the account exists."""
+    from backend.app.routers import auth as auth_pkg
+
+    async with AsyncSessionLocal() as db:
+        user = await auth_db.get_user_by_email(db, email)
+        if not user or not user.is_active:
+            return
+        raw_token = set_reset_token(user)
+        await db.commit()
+    await audit_event("password_reset_requested", request=request, username=user.username, user_id=user.id)
+    reset_url = build_action_url(request, "/reset-password", raw_token)
+    await auth_pkg.send_password_reset_email(user.email, reset_url)
+
+
 @router.post("/forgot-password", response_model=StatusMessageResponse)
 async def forgot_password(
     payload: ForgotPasswordRequest,
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    background_tasks: BackgroundTasks,
 ):
-    ip = get_client_ip(request)
     email = payload.email.strip().lower()
-    rate_key = f"reset:{ip}:{email}"
-    is_limited, retry_after = resend_limiter.is_rate_limited(rate_key)
-    if is_limited:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Please wait {retry_after} seconds before requesting another reset email.",
-        )
-
-    resend_limiter.record_failure(rate_key)
-
-    user = await auth_db.get_user_by_email(db, email)
-    if user and user.is_active:
-        from backend.app.routers import auth as auth_pkg
-
-        raw_token = set_reset_token(user)
-        await db.commit()
-        await audit_event("password_reset_requested", request=request, username=user.username, user_id=user.id)
-        reset_url = build_action_url(request, "/reset-password", raw_token)
-        await auth_pkg.send_password_reset_email(user.email, reset_url)
+    limit_account_email(request, f"reset:{get_client_ip(request)}:{email}", "reset")
+    background_tasks.add_task(_send_reset_if_account_exists, request, email)
 
     return {
         "status": "ok",

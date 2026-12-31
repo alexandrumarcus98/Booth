@@ -148,7 +148,7 @@ async def test_ssrf_blocks_internal_urls_redirects_and_oversized_torrents(monkey
         return httpx.Response(302, headers={"Location": "http://seedbox-tunnel:9696/api/v1/indexer"})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(_ext_to_prowlarr_handler)) as real_http:
-        monkeypatch.setattr("backend.app.services.qbittorrent.get_search_client", lambda: real_http)
+        monkeypatch.setattr("backend.app.services.qbittorrent.get_download_client", lambda: real_http)
         mag, data, err = await qb._resolve_torrent_payload("https://tracker.public.example/dl/1.torrent")
         assert mag is None and data is None and err is not None
 

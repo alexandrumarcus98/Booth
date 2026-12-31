@@ -14,8 +14,11 @@ from backend.app.config import settings
 from backend.app.models import User, utcnow
 from backend.app.routers._access import public_router, user_router
 from backend.app.security import (
+    account_email_limiter,
     create_session_token,
+    get_client_ip,
     is_trusted_proxy_ip,
+    resend_limiter,
     set_user_token_version,
 )
 from backend.app.services import auth_db
@@ -44,6 +47,20 @@ def set_reset_token(user: User) -> str:
     user.reset_token_hash = hash_verification_token(raw_token)
     user.reset_expires_at = utcnow() + timedelta(minutes=_RESET_TTL_MINUTES)
     return raw_token
+
+
+def limit_account_email(request: Request, rate_key: str, email_kind: str) -> None:
+    """Allow one email per IP and address every 2 minutes, and a few per IP overall; raise 429 beyond that."""
+    ip = get_client_ip(request)
+    for limiter, key in ((resend_limiter, rate_key), (account_email_limiter, ip)):
+        is_limited, retry_after = limiter.is_rate_limited(key)
+        if is_limited:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Please wait {retry_after} seconds before requesting another {email_kind} email.",
+            )
+    resend_limiter.record_failure(rate_key)
+    account_email_limiter.record_failure(ip)
 
 
 def build_action_url(request: Request, path: str, raw_token: str) -> str:

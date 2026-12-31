@@ -1,4 +1,4 @@
-"""Isolated persistent HTTP/2 connection pools for search/AI vs. seedbox telemetry."""
+"""Isolated persistent HTTP/2 connection pools for search/AI, seedbox telemetry, previews and torrent downloads."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from backend.app.services.url_safety import _is_disallowed_ip
 _search_client: httpx.AsyncClient | None = None
 _telemetry_client: httpx.AsyncClient | None = None
 _preview_client: httpx.AsyncClient | None = None
+_download_client: httpx.AsyncClient | None = None
 _bound_loop: asyncio.AbstractEventLoop | None = None
 
 
@@ -42,14 +43,14 @@ def _assert_public_peer_stream(stream: Any) -> None:
     """Validate the connected TCP peer address before TLS/HTTP bytes are written."""
     peername = stream.get_extra_info("server_addr") or stream.get_extra_info("peername")
     if not isinstance(peername, (tuple, list)) or not peername:
-        raise httpcore.ConnectError("Preview connection missing peer address.")
+        raise httpcore.ConnectError("Connection missing peer address.")
     addr_str = str(peername[0]).split("%", 1)[0]
     try:
         peer_ip = ipaddress.ip_address(addr_str)
     except ValueError as exc:
         raise httpcore.ConnectError("Invalid connected peer IP address.") from exc
     if _is_disallowed_ip(peer_ip):
-        raise httpcore.ConnectError("Preview connection resolved to a disallowed internal IP address.")
+        raise httpcore.ConnectError("Connection resolved to a disallowed internal IP address.")
 
 
 class _SSRFSafeNetworkBackend(httpcore.AsyncNetworkBackend):
@@ -92,7 +93,7 @@ class _SSRFSafeNetworkBackend(httpcore.AsyncNetworkBackend):
         await self._inner.sleep(seconds)
 
 
-def _build_preview_transport(limits: httpx.Limits) -> httpx.AsyncHTTPTransport:
+def _build_public_only_transport(limits: httpx.Limits) -> httpx.AsyncHTTPTransport:
     """Build an AsyncHTTPTransport whose connection pool checks peer IPs before sending bytes."""
     transport = httpx.AsyncHTTPTransport(http2=True, limits=limits, trust_env=False)
     pool = getattr(transport, "_pool", None)
@@ -108,7 +109,7 @@ def _build_preview_client(
 ) -> httpx.AsyncClient:
     """Cookie-refusing, non-redirecting pool for Adult Vault preview fetches."""
     limits = httpx.Limits(max_connections=20, max_keepalive_connections=10, keepalive_expiry=30.0)
-    resolved_transport = transport if transport is not None else _build_preview_transport(limits)
+    resolved_transport = transport if transport is not None else _build_public_only_transport(limits)
     client = httpx.AsyncClient(
         http2=True,
         limits=limits,
@@ -122,6 +123,17 @@ def _build_preview_client(
     return client
 
 
+def _build_download_client() -> httpx.AsyncClient:
+    """Pool for user-supplied torrent URLs: refuses internal peers, whatever DNS said during validation."""
+    limits = httpx.Limits(max_connections=10, max_keepalive_connections=5, keepalive_expiry=30.0)
+    return httpx.AsyncClient(
+        timeout=httpx.Timeout(connect=5.0, read=15.0, write=10.0, pool=5.0),
+        follow_redirects=False,
+        trust_env=False,
+        transport=_build_public_only_transport(limits),
+    )
+
+
 def _current_running_loop() -> asyncio.AbstractEventLoop | None:
     try:
         return asyncio.get_running_loop()
@@ -131,18 +143,19 @@ def _current_running_loop() -> asyncio.AbstractEventLoop | None:
 
 def _ensure_loop_match() -> None:
     """Discard stale clients bound to a closed or different event loop (e.g. per-test loops)."""
-    global _search_client, _telemetry_client, _preview_client, _bound_loop
+    global _search_client, _telemetry_client, _preview_client, _download_client, _bound_loop
     loop = _current_running_loop()
     if _bound_loop is not None and (loop is not _bound_loop or _bound_loop.is_closed()):
         _search_client = None
         _telemetry_client = None
         _preview_client = None
+        _download_client = None
     _bound_loop = loop
 
 
 async def init_http_clients() -> tuple[httpx.AsyncClient, httpx.AsyncClient]:
     """Initialize global pooled HTTP clients during FastAPI startup."""
-    global _search_client, _telemetry_client, _preview_client, _bound_loop
+    global _search_client, _telemetry_client, _preview_client, _download_client, _bound_loop
     _ensure_loop_match()
     if _search_client is None or _search_client.is_closed:
         _search_client = _build_search_client()
@@ -150,13 +163,15 @@ async def init_http_clients() -> tuple[httpx.AsyncClient, httpx.AsyncClient]:
         _telemetry_client = _build_telemetry_client()
     if _preview_client is None or _preview_client.is_closed:
         _preview_client = _build_preview_client()
+    if _download_client is None or _download_client.is_closed:
+        _download_client = _build_download_client()
     _bound_loop = _current_running_loop()
     return _search_client, _telemetry_client
 
 
 async def close_http_clients() -> None:
     """Gracefully close pooled HTTP clients on FastAPI shutdown."""
-    global _search_client, _telemetry_client, _preview_client, _bound_loop
+    global _search_client, _telemetry_client, _preview_client, _download_client, _bound_loop
     loop = _current_running_loop()
     can_aclose = _bound_loop is None or (_bound_loop is loop and not _bound_loop.is_closed())
 
@@ -174,6 +189,11 @@ async def close_http_clients() -> None:
         with contextlib.suppress(RuntimeError):
             await _preview_client.aclose()
     _preview_client = None
+
+    if _download_client is not None and not _download_client.is_closed and can_aclose:
+        with contextlib.suppress(RuntimeError):
+            await _download_client.aclose()
+    _download_client = None
     _bound_loop = None
 
 
@@ -202,3 +222,12 @@ def get_preview_client() -> httpx.AsyncClient:
     if _preview_client is None or _preview_client.is_closed:
         _preview_client = _build_preview_client()
     return _preview_client
+
+
+def get_download_client() -> httpx.AsyncClient:
+    """Return the shared torrent-download pool, which only connects to public addresses."""
+    global _download_client
+    _ensure_loop_match()
+    if _download_client is None or _download_client.is_closed:
+        _download_client = _build_download_client()
+    return _download_client

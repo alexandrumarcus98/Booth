@@ -6,7 +6,7 @@ import httpx
 
 from backend.app.config import settings
 from backend.app.services.file_safety import assess_files, torrent_files
-from backend.app.services.http_clients import get_search_client, get_telemetry_client
+from backend.app.services.http_clients import get_download_client, get_search_client, get_telemetry_client
 from backend.app.services.torrent_stream import (
     magnet_info_hash,
     normalize_info_hash,
@@ -279,7 +279,6 @@ class QBittorrentClient:
             logger.warning("Blocked unsafe download_url %s: %s", _redact_url(target), reason)
             return None, None, reason
 
-        client = get_search_client()
         dl_timeout = httpx.Timeout(18.0, connect=4.0)
         for dl_attempt in range(2):
             current_url = target
@@ -290,6 +289,8 @@ class QBittorrentClient:
                 # Keep manual redirect handling so `302 -> magnet:` does not trigger httpx TooManyRedirects
                 # and every redirect hop is SSRF-validated.
                 for _ in range(MAX_REDIRECT_HOPS):
+                    # Prowlarr is internal by design; every other host must connect to a public address.
+                    client = get_search_client() if stay_on_prowlarr else get_download_client()
                     if isinstance(client, httpx.AsyncClient):
                         async with client.stream(
                             "GET",

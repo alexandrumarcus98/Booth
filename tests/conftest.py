@@ -2,6 +2,7 @@ import atexit
 import os
 import tempfile
 
+import pytest
 from cryptography.fernet import Fernet
 
 # Isolate pytest runs onto a dedicated temporary directory & SQLite database before any backend imports.
@@ -32,3 +33,11 @@ os.environ["ADULT_PREVIEW_IMAGE_HOSTS"] = ""
 os.environ["ADULT_PREVIEW_IMAGE_SUBDOMAIN_HOSTS"] = ""
 os.environ.setdefault("SEEDBOX_HOST", "seedbox.example.invalid")
 os.environ.setdefault("SEEDBOX_USER", "seedboxuser")
+
+
+@pytest.fixture(autouse=True)
+def _reset_account_email_limiter():
+    """Tests share one client IP, so the per-IP email cap must not carry over between them."""
+    from backend.app.security import account_email_limiter
+
+    account_email_limiter.attempts.clear()

@@ -5,17 +5,18 @@ from __future__ import annotations
 import hmac
 import re
 
-from fastapi import Depends, HTTPException, Query, Request, Response, status
+from fastapi import BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.config import settings
-from backend.app.database import get_db
+from backend.app.database import AsyncSessionLocal, get_db
 from backend.app.models import User, utcnow
 from backend.app.routers.auth._shared import (
     build_verify_url,
     issue_session_cookie,
+    limit_account_email,
     router,
     set_verification_token,
     verify_router,
@@ -33,7 +34,6 @@ from backend.app.security import (
     get_client_ip,
     hash_secret,
     register_limiter,
-    resend_limiter,
 )
 from backend.app.services import auth_db
 from backend.app.services.audit import audit_detail, audit_event
@@ -203,32 +203,28 @@ async def verify_email_api(
     )
 
 
+async def _send_verification_if_unverified(request: Request, email: str) -> None:
+    """Runs after the response, so its timing doesn't depend on whether the account exists."""
+    from backend.app.routers import auth as auth_pkg
+
+    async with AsyncSessionLocal() as db:
+        user = await auth_db.get_user_by_email(db, email)
+        if not user or not user.is_active or user.email_verified_at is not None:
+            return
+        raw_token = set_verification_token(user)
+        await db.commit()
+    await auth_pkg.send_verification_email(user.email, build_verify_url(request, raw_token))
+
+
 @router.post("/resend-verification", response_model=StatusMessageResponse)
 async def resend_verification(
     payload: ResendVerificationRequest,
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    background_tasks: BackgroundTasks,
 ):
-    ip = get_client_ip(request)
     email = payload.email.strip().lower()
-    rate_key = f"{ip}:{email}"
-    is_limited, retry_after = resend_limiter.is_rate_limited(rate_key)
-    if is_limited:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Please wait {retry_after} seconds before requesting another verification email.",
-        )
-
-    resend_limiter.record_failure(rate_key)
-
-    user = await auth_db.get_user_by_email(db, email)
-    if user and user.is_active and user.email_verified_at is None:
-        from backend.app.routers import auth as auth_pkg
-
-        raw_token = set_verification_token(user)
-        await db.commit()
-        verify_url = build_verify_url(request, raw_token)
-        await auth_pkg.send_verification_email(user.email, verify_url)
+    limit_account_email(request, f"{get_client_ip(request)}:{email}", "verification")
+    background_tasks.add_task(_send_verification_if_unverified, request, email)
 
     return {
         "status": "ok",
