@@ -159,14 +159,14 @@ export function SettingsModal({ open, isAdmin, onClose, onSaved }: SettingsModal
           <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
             <button
               type="button"
-              className={`bp-pill ${modalTab === 'credentials' ? '' : 'bp-pill-ghost'}`}
+              className={`bp-pill ${modalTab === 'credentials' ? 'bp-pill-solid' : 'bp-pill-ghost'}`}
               onClick={() => setModalTab('credentials')}
             >
               Credentials
             </button>
             <button
               type="button"
-              className={`bp-pill ${modalTab === 'users' ? '' : 'bp-pill-ghost'}`}
+              className={`bp-pill ${modalTab === 'users' ? 'bp-pill-solid' : 'bp-pill-ghost'}`}
               onClick={() => setModalTab('users')}
             >
               Users &amp; Roles
@@ -195,8 +195,8 @@ export function SettingsModal({ open, isAdmin, onClose, onSaved }: SettingsModal
                     <div className="bp-row" style={{ gap: '0.75rem', alignItems: 'center' }}>
                       <div>
                         <strong>{u.username}</strong>{' '}
-                        <span className="bp-muted" style={{ fontSize: '13px' }}>{u.email}</span>
-                        <div className="bp-muted" style={{ fontSize: '13px', marginTop: '0.2rem' }}>
+                        <span className="bp-muted">{u.email}</span>
+                        <div className="bp-muted" style={{ marginTop: '0.2rem' }}>
                           Role: <strong>{u.role}</strong> · {u.is_active ? 'Active' : 'Disabled'} · Passkeys: {u.passkey_count} · Session v{u.token_version}
                         </div>
                       </div>
@@ -279,7 +279,7 @@ export function SettingsModal({ open, isAdmin, onClose, onSaved }: SettingsModal
               </div>
 
               <div className="bp-row">
-                <span className="bp-muted" style={{ fontSize: 13 }}>
+                <span className="bp-muted">
                   Only non-empty fields are updated.
                 </span>
                 <button type="submit" className="bp-pill bp-pill-solid" disabled={saving}>

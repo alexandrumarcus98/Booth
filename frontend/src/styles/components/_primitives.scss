@@ -91,7 +91,8 @@
     }
   }
 
-  .bp-pill-accent {
+  .bp-pill-accent,
+  .bp-pill-danger {
     background: var(--bp-accent);
     color: var(--bp-on-red);
     border: 1px solid var(--bp-accent);

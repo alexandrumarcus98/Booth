@@ -174,7 +174,7 @@ export default function AdminView({ currentUsername, onOpenSettings }: AdminView
       )}
 
       {notice && (
-        <div className="bp-card" role="status" style={{ marginBottom: 16, padding: '10px 14px', fontSize: 13.5 }}>
+        <div className="bp-card" role="status" style={{ marginBottom: 16, padding: '10px 14px' }}>
           {notice}
         </div>
       )}
@@ -295,7 +295,7 @@ export default function AdminView({ currentUsername, onOpenSettings }: AdminView
                       </div>
 
                       <div>
-                        <span className={`ws-detail-badge${user.is_active ? ' is-ok' : ' is-accent'}`}>
+                        <span className={`ws-detail-badge${user.is_active ? ' is-ok' : ' is-accent is-problem'}`}>
                           {user.is_active ? 'Active' : 'Suspended'}
                         </span>
                       </div>

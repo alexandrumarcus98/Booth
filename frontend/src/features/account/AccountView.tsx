@@ -12,6 +12,7 @@ export interface AccountViewProps {
   isAdmin: boolean;
   vaultUnlocked: boolean;
   loggingOut: boolean;
+  showTmdbCredit?: boolean;
   onOpenVault: () => void;
   onOpenAdmin: () => void;
   onLogout: () => void;
@@ -163,6 +164,7 @@ export default function AccountView({
   isAdmin,
   vaultUnlocked,
   loggingOut,
+  showTmdbCredit = false,
   onOpenVault,
   onOpenAdmin,
   onLogout,
@@ -219,6 +221,12 @@ export default function AccountView({
             </button>
           </div>
         </section>
+      ) : null}
+
+      {showTmdbCredit ? (
+        <p className="ws-account-credit">
+          This product uses the TMDB API but is not endorsed or certified by TMDB.
+        </p>
       ) : null}
     </div>
   );
