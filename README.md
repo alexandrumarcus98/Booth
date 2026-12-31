@@ -99,6 +99,12 @@ docker compose up -d --build
 ```
 The image builds the React frontend in a `node:22-alpine` stage (`frontend-builder` in `Dockerfile`), so the host needs no Node.js. Note: `docker-compose.yml` references an external `proxy-net` bridge network for reverse-proxy integration (`docker network create proxy-net` if you don't already have one).
 
+#### Admin password
+`ADMIN_PASSWORD` is only used when the admin account is first created; changing it later has no effect. To set a new password from the server and sign out every device:
+```bash
+docker exec -it media-search python backend/scripts/reset_admin_password.py
+```
+
 ### 4. Verify Services
 ```bash
 # Check container status

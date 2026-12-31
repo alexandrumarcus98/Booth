@@ -30,7 +30,7 @@ from backend.app.security import (
     get_current_session,
     login_limiter,
     set_user_token_version,
-    verify_secret,
+    verify_login_secret,
 )
 from backend.app.services import auth_db
 from backend.app.services.audit import audit_detail, audit_event, first_in_window
@@ -68,7 +68,8 @@ async def login(
     user = await auth_db.get_user_by_username_ci_or_email(db, login_ident, login_ident)
 
     authenticated = False
-    if user and verify_secret(payload.password, user.password_hash):
+    password_ok = verify_login_secret(payload.password, user.password_hash if user else None)
+    if user and password_ok:
         if not user.is_active:
             await audit_event(
                 "login_failed",

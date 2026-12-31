@@ -122,11 +122,8 @@ async def init_db() -> None:
             if not getattr(user, "is_active", True):
                 user.is_active = True
                 updated = True
-            from backend.app.security import verify_secret
-
-            if not verify_secret(settings.ADMIN_PASSWORD, user.password_hash):
-                user.password_hash = hash_secret(settings.ADMIN_PASSWORD)
-                updated = True
+            # ADMIN_PASSWORD only applies when the account is created: re-applying it here would
+            # undo a password reset. To recover access, run backend/scripts/reset_admin_password.py.
             if not (user.vault_pin_hash or "").strip():
                 user.vault_pin_hash = hash_secret(settings.VAULT_PIN)
                 updated = True

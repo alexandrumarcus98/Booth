@@ -125,10 +125,13 @@ async def lifespan(app: FastAPI):
     if "pytest" not in sys.modules and os.getenv("ENVIRONMENT", "").strip().lower() != "test":
         if settings.SECRET_KEY.startswith("dev-secret-key"):
             _startup_logger.warning("SECRET_KEY is using the default dev placeholder; set a strong SECRET_KEY in .env.")
-        if settings.ADMIN_PASSWORD == "admin123":
-            _startup_logger.warning("ADMIN_PASSWORD is still set to default 'admin123'; rotate it in .env.")
-        if settings.VAULT_PIN == "1234":
-            _startup_logger.warning("VAULT_PIN is still set to default '1234'; rotate it in Settings or .env.")
+        if settings.ADMIN_PASSWORD in {"admin123", "change-me-please"}:
+            _startup_logger.warning(
+                "ADMIN_PASSWORD is still a default value; change it in .env and run "
+                "backend/scripts/reset_admin_password.py if the admin account was created with it."
+            )
+        if settings.VAULT_PIN in {"1234", "change-me"}:
+            _startup_logger.warning("VAULT_PIN is still a default value; change it in Settings or .env.")
         if settings.QBITTORRENT_PASSWORD == "adminadmin":
             _startup_logger.warning(
                 "QBITTORRENT_PASSWORD is still set to the default value; rotate it in Settings or .env."

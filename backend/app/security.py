@@ -1,5 +1,6 @@
 import ipaddress
 import json
+import secrets
 import time
 
 from argon2 import PasswordHasher
@@ -27,6 +28,15 @@ def verify_secret(secret: str, secret_hash: str) -> bool:
         return _hasher.verify(secret_hash, secret)
     except Exception:
         return False
+
+
+_NO_ACCOUNT_HASH = hash_secret(secrets.token_urlsafe(32))
+
+
+def verify_login_secret(secret: str, secret_hash: str | None) -> bool:
+    """Verify a login password, doing the same Argon2 work when no account matched (``None``)."""
+    matches = verify_secret(secret, _NO_ACCOUNT_HASH if secret_hash is None else secret_hash)
+    return matches and secret_hash is not None
 
 
 # Fernet Symmetric Encryption for Settings & Session Tokens
@@ -156,6 +166,8 @@ login_limiter = LoginRateLimiter()
 register_limiter = LoginRateLimiter(max_attempts=5, window_seconds=600)
 vault_limiter = LoginRateLimiter(max_attempts=5, window_seconds=300)
 resend_limiter = LoginRateLimiter(max_attempts=1, window_seconds=120)
+# Caps reset + verification emails per IP, whichever addresses are asked for.
+account_email_limiter = LoginRateLimiter(max_attempts=5, window_seconds=600)
 
 _TRUSTED_PROXY_NETS = (
     ipaddress.ip_network("127.0.0.0/8"),
