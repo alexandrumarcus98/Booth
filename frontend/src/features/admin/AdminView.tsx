@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useGetAdminUsersQuery, useUpdateAdminUserMutation } from '@/app/api';
-import { CloseIcon, RefreshIcon, SegmentedTabs, ShieldIcon } from '@/components/ui';
+import { RefreshIcon, SegmentedTabs, ShieldIcon, VirtualDataTable, type DataColumn } from '@/components/ui';
 import type { AdminUserItem, AdminUserUpdateRequest } from '@/types/api';
 import { EditUserModal } from './EditUserModal';
 
@@ -42,7 +42,6 @@ export default function AdminView({ currentUsername, onOpenSettings }: AdminView
   const [notice, setNotice] = useState('');
   const [busyMap, setBusyMap] = useState<Record<number, boolean>>({});
 
-  const [filterText, setFilterText] = useState('');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
 
   const [editingUser, setEditingUser] = useState<AdminUserItem | null>(null);
@@ -126,18 +125,145 @@ export default function AdminView({ currentUsername, onOpenSettings }: AdminView
   const userTotal = users.length - adminTotal;
   const activeCount = users.filter((u) => u.is_active).length;
 
-  const filteredUsers = useMemo(() => {
-    const q = filterText.trim().toLowerCase();
+  const roleFilteredUsers = useMemo(() => {
     return users.filter((u) => {
       if (roleFilter === 'admin' && u.role !== 'admin') return false;
       if (roleFilter === 'user' && u.role === 'admin') return false;
-      if (!q) return true;
-      return (
-        u.username.toLowerCase().includes(q) ||
-        (u.email || '').toLowerCase().includes(q)
-      );
+      return true;
     });
-  }, [users, filterText, roleFilter]);
+  }, [users, roleFilter]);
+
+
+
+  const adminColumns = useMemo<DataColumn<AdminUserItem>[]>(
+    () => [
+      {
+        id: 'account',
+        label: 'Account',
+        primary: true,
+        hideable: false,
+        width: 'minmax(220px, 2fr)',
+        accessor: (u) => `${u.username} ${u.email || ''}`,
+        render: (u) => {
+          const isSelf = Boolean(currentUsername && u.username === currentUsername);
+          return (
+            <div className="ws-admin-user">
+              <span className="ws-admin-avatar" aria-hidden="true">
+                {getInitials(u.username)}
+              </span>
+              <div className="ws-admin-user-meta">
+                <p className="ws-admin-user-name">
+                  <span>{u.username}</span>
+                  {isSelf && <span className="ws-detail-badge">You</span>}
+                </p>
+                <p className="ws-admin-user-email">{u.email || 'No email'}</p>
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'role',
+        label: 'Role',
+        width: '100px',
+        accessor: (u) => (u.role === 'admin' ? 'Admin' : 'User'),
+        filterKind: 'select',
+        filterOptions: [
+          { value: 'Admin', label: 'Admin' },
+          { value: 'User', label: 'User' },
+        ],
+        render: (u) => (
+          <span className={`ws-detail-badge${u.role === 'admin' ? ' is-accent' : ''}`}>
+            {u.role === 'admin' ? 'Admin' : 'User'}
+          </span>
+        ),
+      },
+      {
+        id: 'security',
+        label: 'Security',
+        width: '170px',
+        accessor: (u) => u.passkey_count,
+        sortValue: (u) => u.passkey_count,
+        filterKind: 'number-min',
+        filterPlaceholder: 'Min passkeys',
+        render: (u) => (
+          <span className="ws-admin-mono">
+            {u.passkey_count} {u.passkey_count === 1 ? 'passkey' : 'passkeys'} ·{' '}
+            {u.email_verified ? 'Verified' : 'Unverified'}
+          </span>
+        ),
+      },
+      {
+        id: 'verified',
+        label: 'Email verified',
+        width: '120px',
+        defaultVisible: false,
+        accessor: (u) => Boolean(u.email_verified),
+        filterKind: 'boolean',
+        render: (u) => (u.email_verified ? 'Yes' : 'No'),
+      },
+      {
+        id: 'status',
+        label: 'Status',
+        width: '120px',
+        accessor: (u) => (u.is_active ? 'Active' : 'Suspended'),
+        filterKind: 'select',
+        filterOptions: [
+          { value: 'Active', label: 'Active' },
+          { value: 'Suspended', label: 'Suspended' },
+        ],
+        render: (u) => (
+          <span className={`ws-detail-badge${u.is_active ? ' is-ok' : ' is-accent is-problem'}`}>
+            {u.is_active ? 'Active' : 'Suspended'}
+          </span>
+        ),
+      },
+      {
+        id: 'joined',
+        label: 'Joined',
+        width: '120px',
+        numeric: true,
+        accessor: (u) => (u.created_at ? Date.parse(u.created_at) || null : null),
+        render: (u) => <span className="ws-admin-mono">{formatDate(u.created_at)}</span>,
+      },
+      {
+        id: 'actions',
+        label: 'Action',
+        isActions: true,
+        hideable: false,
+        sortable: false,
+        width: '160px',
+        render: (u) => {
+          const isSelf = Boolean(currentUsername && u.username === currentUsername);
+          const busy = Boolean(busyMap[u.id]);
+          return (
+            <>
+              {!u.is_active && !isSelf && (
+                <button
+                  type="button"
+                  className="bp-pill bp-pill-ghost"
+                  disabled={busy}
+                  onClick={() => void updateUser(u, { is_active: true }, 'reactivated')}
+                >
+                  Enable
+                </button>
+              )}
+              <button
+                type="button"
+                className="bp-pill bp-pill-ghost"
+                disabled={busy}
+                onClick={() => openEditModal(u)}
+              >
+                Edit
+              </button>
+            </>
+          );
+        },
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [busyMap, currentUsername],
+  );
 
   const editingIsSelf = Boolean(editingUser && currentUsername && editingUser.username === currentUsername);
   const editingBusy = Boolean(editingUser && busyMap[editingUser.id]);
@@ -181,58 +307,41 @@ export default function AdminView({ currentUsername, onOpenSettings }: AdminView
 
       {section === 'users' ? (
         <>
-          <div className="bp-card">
-            <div className="ws-admin-toolbar">
-              <div className="ws-admin-filters">
-                <div className="ws-search-field ws-admin-search">
-                  <label htmlFor="admin-user-filter" className="sr-only">
-                    Filter users by handle or email
-                  </label>
-                  <input
-                    id="admin-user-filter"
-                    type="search"
-                    className="bp-search-input"
-                    placeholder="Filter users by handle or email…"
-                    value={filterText}
-                    onChange={(e) => setFilterText(e.target.value)}
-                  />
-                  {filterText ? (
-                    <button
-                      type="button"
-                      className="ws-search-clear ws-dl-clear"
-                      aria-label="Clear user filter"
-                      onClick={() => setFilterText('')}
-                    >
-                      <CloseIcon />
-                    </button>
-                  ) : null}
-                </div>
-
-                <div className="ws-admin-chips" role="group" aria-label="Filter by role">
-                  <button
-                    type="button"
-                    className={`bp-pill ${roleFilter === 'all' ? 'bp-pill-active' : 'bp-pill-ghost'}`}
-                    onClick={() => setRoleFilter('all')}
-                  >
-                    All ({users.length})
-                  </button>
-                  <button
-                    type="button"
-                    className={`bp-pill ${roleFilter === 'admin' ? 'bp-pill-active' : 'bp-pill-ghost'}`}
-                    onClick={() => setRoleFilter('admin')}
-                  >
-                    Admin ({adminTotal})
-                  </button>
-                  <button
-                    type="button"
-                    className={`bp-pill ${roleFilter === 'user' ? 'bp-pill-active' : 'bp-pill-ghost'}`}
-                    onClick={() => setRoleFilter('user')}
-                  >
-                    User ({userTotal})
-                  </button>
-                </div>
+          <VirtualDataTable<AdminUserItem>
+            rows={roleFilteredUsers}
+            getRowKey={(u) => u.id}
+            ariaLabel="Admin users table"
+            storageKey="booth_vdt_cols_admin"
+            searchPlaceholder="Filter users by handle or email…"
+            initialSort={{ columnId: 'joined', direction: 'desc' }}
+            emptyMessage={loading && users.length === 0 ? 'Loading accounts…' : 'No user accounts match the current filter.'}
+            columns={adminColumns}
+            toolbarExtra={
+              <div className="ws-admin-chips" role="group" aria-label="Filter by role">
+                <button
+                  type="button"
+                  className={`bp-pill ${roleFilter === 'all' ? 'bp-pill-active' : 'bp-pill-ghost'}`}
+                  onClick={() => setRoleFilter('all')}
+                >
+                  All ({users.length})
+                </button>
+                <button
+                  type="button"
+                  className={`bp-pill ${roleFilter === 'admin' ? 'bp-pill-active' : 'bp-pill-ghost'}`}
+                  onClick={() => setRoleFilter('admin')}
+                >
+                  Admin ({adminTotal})
+                </button>
+                <button
+                  type="button"
+                  className={`bp-pill ${roleFilter === 'user' ? 'bp-pill-active' : 'bp-pill-ghost'}`}
+                  onClick={() => setRoleFilter('user')}
+                >
+                  User ({userTotal})
+                </button>
               </div>
-
+            }
+            toolbarRight={
               <button
                 type="button"
                 className="bp-pill bp-pill-ghost"
@@ -242,92 +351,8 @@ export default function AdminView({ currentUsername, onOpenSettings }: AdminView
                 <RefreshIcon />
                 <span>{loading ? 'Refreshing…' : 'Refresh'}</span>
               </button>
-            </div>
-
-            {loading && users.length === 0 ? (
-              <p className="bp-muted" style={{ padding: '16px 0', margin: 0 }}>
-                Loading accounts…
-              </p>
-            ) : filteredUsers.length === 0 ? (
-              <p className="bp-muted" style={{ padding: '16px 0', margin: 0 }}>
-                No user accounts match the current filter.
-              </p>
-            ) : (
-              <div className="ws-admin-table" role="list">
-                <div className="ws-admin-headrow" aria-hidden="true">
-                  <span>Account</span>
-                  <span>Role</span>
-                  <span>Security</span>
-                  <span>Status</span>
-                  <span>Joined</span>
-                  <span style={{ textAlign: 'right' }}>Action</span>
-                </div>
-
-                {filteredUsers.map((user) => {
-                  const isSelf = Boolean(currentUsername && user.username === currentUsername);
-                  const busy = Boolean(busyMap[user.id]);
-                  const isAdminRole = user.role === 'admin';
-
-                  return (
-                    <article key={user.id} className="ws-admin-row" role="listitem">
-                      <div className="ws-admin-user">
-                        <span className="ws-admin-avatar" aria-hidden="true">
-                          {getInitials(user.username)}
-                        </span>
-                        <div className="ws-admin-user-meta">
-                          <p className="ws-admin-user-name">
-                            <span>{user.username}</span>
-                            {isSelf && <span className="ws-detail-badge">You</span>}
-                          </p>
-                          <p className="ws-admin-user-email">{user.email || 'No email'}</p>
-                        </div>
-                      </div>
-
-                      <div>
-                        <span className={`ws-detail-badge${isAdminRole ? ' is-accent' : ''}`}>
-                          {isAdminRole ? 'Admin' : 'User'}
-                        </span>
-                      </div>
-
-                      <div className="ws-admin-mono">
-                        {user.passkey_count} {user.passkey_count === 1 ? 'passkey' : 'passkeys'} ·{' '}
-                        {user.email_verified ? 'Verified' : 'Unverified'}
-                      </div>
-
-                      <div>
-                        <span className={`ws-detail-badge${user.is_active ? ' is-ok' : ' is-accent is-problem'}`}>
-                          {user.is_active ? 'Active' : 'Suspended'}
-                        </span>
-                      </div>
-
-                      <div className="ws-admin-mono">{formatDate(user.created_at)}</div>
-
-                      <div className="ws-admin-actions">
-                        {!user.is_active && !isSelf && (
-                          <button
-                            type="button"
-                            className="bp-pill bp-pill-ghost"
-                            disabled={busy}
-                            onClick={() => void updateUser(user, { is_active: true }, 'reactivated')}
-                          >
-                            Enable
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="bp-pill bp-pill-ghost"
-                          disabled={busy}
-                          onClick={() => openEditModal(user)}
-                        >
-                          Edit
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+            }
+          />
 
           <div className="ws-role-grid" aria-label="Role permissions reference">
             <div className="ws-role-card">

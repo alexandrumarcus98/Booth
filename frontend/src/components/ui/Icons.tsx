@@ -5,8 +5,10 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
+  ChevronUp,
   CirclePlay,
   Clapperboard,
+  Columns3,
   Copy,
   Download,
   Ellipsis,
@@ -31,6 +33,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Table2,
   Trash2,
   TriangleAlert,
   Tv,
@@ -69,6 +72,9 @@ export const DownloadIcon = wrap(Download);
 export const PulseIcon = wrap(Activity);
 export const ShieldIcon = wrap(Shield);
 export const ChevronDownIcon = wrap(ChevronDown);
+export const ChevronUpIcon = wrap(ChevronUp);
+export const ColumnsIcon = wrap(Columns3);
+export const TableIcon = wrap(Table2);
 export const SparklesIcon = wrap(Sparkles);
 export const InfoIcon = wrap(Info);
 export const CopyIcon = wrap(Copy);

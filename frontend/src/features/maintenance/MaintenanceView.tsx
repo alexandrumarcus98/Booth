@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useMaintenanceRunCleanupMutation, useQueueActionMutation } from '@/app/api';
 import { useStaggerIn } from '@/motion/useStaggerIn';
 import { ApiError, apiFetch } from '@/lib/api';
-import { AlertIcon, HardDriveIcon, RefreshIcon, SparklesIcon, TrashIcon } from '@/components/ui';
+import { AlertIcon, HardDriveIcon, RefreshIcon, SparklesIcon, TableIcon, TrashIcon, VirtualDataTable, type DataColumn } from '@/components/ui';
 import type { MaintenanceReport, TelemetryResponse } from '@/types/api';
 import { groupArrWarnings } from './maintenance';
 
@@ -22,6 +22,18 @@ interface AiTriageResult {
   [key: string]: unknown;
 }
 
+interface MaintenanceIssueRow {
+  id: string;
+  kind: 'Stalled' | '*arr warning' | 'Indexer' | 'Duplicate' | 'Heavy file';
+  service: string;
+  title: string;
+  detail: string;
+  metric: number | null;
+  metricLabel: string;
+  torrentHash?: string;
+  arrWarning?: NonNullable<MaintenanceReport['arr_warnings']>[number];
+}
+
 export default function MaintenanceView({
   report,
   loading,
@@ -34,6 +46,7 @@ export default function MaintenanceView({
   const [triageLoading, setTriageLoading] = useState(false);
   const [triageResult, setTriageResult] = useState<AiTriageResult | string | null>(null);
   const [expandedWarningGroups, setExpandedWarningGroups] = useState<Record<string, boolean>>({});
+  const [tableView, setTableView] = useState(false);
   const [queueAction] = useQueueActionMutation();
   const [runMaintenanceCleanup] = useMaintenanceRunCleanupMutation();
   const rootRef = useRef<HTMLElement | null>(null);
@@ -122,6 +135,163 @@ export default function MaintenanceView({
   const services = telemetry?.services ?? [];
   const healthyCount = services.filter((s) => s.connected).length;
 
+  const issueRows = useMemo<MaintenanceIssueRow[]>(() => {
+    const out: MaintenanceIssueRow[] = [];
+    for (const t of report?.stalled_torrents ?? []) {
+      out.push({
+        id: `stalled:${t.hash}`,
+        kind: 'Stalled',
+        service: 'qBittorrent',
+        title: t.name,
+        detail: t.state || 'stalled',
+        metric: typeof t.age_hours === 'number' ? t.age_hours : null,
+        metricLabel: typeof t.age_hours === 'number' ? `${t.age_hours.toFixed(1)}h` : '—',
+        torrentHash: t.hash,
+      });
+    }
+    for (const [idx, w] of (report?.arr_warnings ?? []).entries()) {
+      out.push({
+        id: `arr:${w.service}:${w.queue_id ?? idx}`,
+        kind: '*arr warning',
+        service: w.service,
+        title: w.title,
+        detail: w.message || '',
+        metric: null,
+        metricLabel: '—',
+        arrWarning: w,
+      });
+    }
+    for (const [idx, iss] of (report?.indexer_issues ?? []).entries()) {
+      out.push({
+        id: `idx:${iss.name}-${idx}`,
+        kind: 'Indexer',
+        service: 'Prowlarr',
+        title: iss.name,
+        detail: iss.message || '',
+        metric: null,
+        metricLabel: '—',
+      });
+    }
+    for (const [idx, dup] of (report?.duplicates ?? []).entries()) {
+      out.push({
+        id: `dup:${dup.title}-${idx}`,
+        kind: 'Duplicate',
+        service: 'Library',
+        title: dup.title,
+        detail: `${dup.count} copies`,
+        metric: dup.count,
+        metricLabel: `${dup.count}x`,
+      });
+    }
+    for (const [idx, hf] of (report?.heavy_files ?? []).entries()) {
+      out.push({
+        id: `heavy:${hf.name}-${idx}`,
+        kind: 'Heavy file',
+        service: 'Storage',
+        title: hf.name,
+        detail: hf.size_formatted || '',
+        metric: null,
+        metricLabel: hf.size_formatted || '—',
+      });
+    }
+    return out;
+  }, [report]);
+
+  const issueColumns = useMemo<DataColumn<MaintenanceIssueRow>[]>(
+    () => [
+      {
+        id: 'title',
+        label: 'Item',
+        primary: true,
+        hideable: false,
+        width: 'minmax(220px, 2.2fr)',
+        accessor: (r) => `${r.title} ${r.detail}`,
+        render: (r) => (
+          <div>
+            <p className="ws-maint-item-title">{r.title}</p>
+            {r.detail ? <p className="ws-maint-item-sub">{r.detail}</p> : null}
+          </div>
+        ),
+      },
+      {
+        id: 'kind',
+        label: 'Type',
+        width: '130px',
+        accessor: (r) => r.kind,
+        filterKind: 'select',
+        render: (r) => (
+          <span
+            className={`ws-detail-badge${
+              r.kind === 'Stalled' || r.kind === '*arr warning' || r.kind === 'Indexer'
+                ? ' is-accent is-problem'
+                : ''
+            }`}
+          >
+            {r.kind}
+          </span>
+        ),
+      },
+      {
+        id: 'service',
+        label: 'Service',
+        width: '120px',
+        accessor: (r) => r.service,
+        filterKind: 'select',
+        render: (r) => r.service,
+      },
+      {
+        id: 'metric',
+        label: 'Value',
+        width: '100px',
+        numeric: true,
+        accessor: (r) => r.metricLabel,
+        sortValue: (r) => r.metric,
+        render: (r) => r.metricLabel,
+      },
+      {
+        id: 'actions',
+        label: 'Action',
+        isActions: true,
+        hideable: false,
+        sortable: false,
+        width: '180px',
+        render: (r) => {
+          if (r.torrentHash) {
+            const busy = busyKey === `torrent:${r.torrentHash}`;
+            return (
+              <button
+                type="button"
+                className="bp-pill bp-pill-ghost"
+                disabled={busy}
+                onClick={() => void removeStalledTorrent(r.torrentHash!)}
+              >
+                <TrashIcon />
+                <span>{busy ? 'Removing…' : 'Remove'}</span>
+              </button>
+            );
+          }
+          if (r.arrWarning?.queue_id) {
+            const key = `arr:${r.arrWarning.service}:${r.arrWarning.queue_id}`;
+            const busy = busyKey === key;
+            return (
+              <button
+                type="button"
+                className="bp-pill bp-pill-ghost"
+                disabled={busy}
+                onClick={() => void blacklistAndResearch(r.arrWarning!)}
+              >
+                {busy ? 'Processing…' : 'Blacklist & Re-search'}
+              </button>
+            );
+          }
+          return null;
+        },
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [busyKey],
+  );
+
   function toggleWarningGroup(key: string) {
     setExpandedWarningGroups((prev) => ({ ...prev, [key]: !prev[key] }));
   }
@@ -154,6 +324,15 @@ export default function MaintenanceView({
               {report.issue_count} {report.issue_count === 1 ? 'issue' : 'issues'}
             </span>
           ) : null}
+          <button
+            type="button"
+            className={`bp-pill ${tableView ? 'bp-pill-active' : 'bp-pill-ghost'}`}
+            aria-pressed={tableView}
+            onClick={() => setTableView((v) => !v)}
+          >
+            <TableIcon />
+            <span>{tableView ? 'Cards' : `Table (${issueRows.length})`}</span>
+          </button>
           <button
             type="button"
             className="bp-pill bp-pill-ghost"
@@ -246,7 +425,18 @@ export default function MaintenanceView({
         </div>
       ) : null}
 
-      <div className="ws-maint-grid">
+      {tableView ? (
+        <VirtualDataTable<MaintenanceIssueRow>
+          rows={issueRows}
+          getRowKey={(r) => r.id}
+          ariaLabel="Maintenance issues table"
+          storageKey="booth_vdt_cols_maintenance"
+          searchPlaceholder="Filter issues, warnings, services…"
+          emptyMessage="No issues detected."
+          columns={issueColumns}
+        />
+      ) : (
+        <div className="ws-maint-grid">
         {/* Column 1: Storage Pool & Heavy Files */}
         <div className="bp-card ws-maint-col">
           <div className="ws-maint-col-head">
@@ -504,6 +694,7 @@ export default function MaintenanceView({
           )}
         </div>
       </div>
+      )}
     </section>
   );
 }

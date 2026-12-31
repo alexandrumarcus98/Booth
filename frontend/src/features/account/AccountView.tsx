@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { VirtualDataTable, type DataColumn } from '@/components/ui';
 import { ApiError, apiFetch } from '@/lib/api';
 import { passkeyRegisterFormSchema, type PasskeyRegisterFormInput } from '@/lib/schemas';
 import { usePasskeyFlow } from '@/features/vault';
@@ -127,6 +128,55 @@ function HistoryCard({ vaultUnlocked }: { vaultUnlocked: boolean }) {
     return () => controller.abort();
   }, [vaultUnlocked]);
 
+  const historyColumns = useMemo<DataColumn<GrabHistoryItem>[]>(
+    () => [
+      {
+        id: 'title',
+        label: 'Title',
+        primary: true,
+        hideable: false,
+        width: 'minmax(180px, 2.2fr)',
+        accessor: (it) => it.title,
+        render: (it) => <span className="ws-account-name">{it.title}</span>,
+      },
+      {
+        id: 'category',
+        label: 'Category',
+        width: '100px',
+        accessor: (it) => it.category || '',
+        filterKind: 'select',
+        render: (it) => it.category || '—',
+      },
+      {
+        id: 'indexer',
+        label: 'Indexer',
+        width: '100px',
+        defaultVisible: false,
+        accessor: (it) => it.indexer || '',
+        filterKind: 'select',
+        render: (it) => it.indexer || '—',
+      },
+      {
+        id: 'target',
+        label: 'Target',
+        width: '100px',
+        accessor: (it) => it.target || '',
+        filterKind: 'select',
+        render: (it) => it.target || '—',
+      },
+      {
+        id: 'date',
+        label: 'Date',
+        width: '96px',
+        numeric: true,
+        align: 'right',
+        accessor: (it) => (it.created_at ? Date.parse(it.created_at) || null : null),
+        render: (it) => (it.created_at ? <span className="bp-tag">{formatDate(it.created_at)}</span> : '—'),
+      },
+    ],
+    [],
+  );
+
   return (
     <section className="bp-card ws-account-card" aria-labelledby="account-history">
       <h2 id="account-history" className="ws-account-h">
@@ -142,17 +192,16 @@ function HistoryCard({ vaultUnlocked }: { vaultUnlocked: boolean }) {
       ) : items.length === 0 ? (
         <p className="bp-muted">No grabs recorded yet.</p>
       ) : (
-        <ul className="ws-account-list">
-          {items.map((item, idx) => (
-            <li key={item.id ?? `${item.title}-${idx}`} className="ws-account-row">
-              <div className="ws-account-grow">
-                <p className="ws-account-name">{item.title}</p>
-                <p className="ws-account-sub">{[item.category, item.indexer, item.target].filter(Boolean).join(' · ')}</p>
-              </div>
-              {item.created_at ? <span className="bp-tag">{formatDate(item.created_at)}</span> : null}
-            </li>
-          ))}
-        </ul>
+        <VirtualDataTable<GrabHistoryItem>
+          rows={items}
+          getRowKey={(item, idx) => item.id ?? `${item.title}-${idx}`}
+          ariaLabel="Recent grabs table"
+          storageKey="booth_vdt_cols_history"
+          searchPlaceholder="Filter grabs…"
+          initialSort={{ columnId: 'date', direction: 'desc' }}
+          resetFiltersKey={vaultUnlocked}
+          columns={historyColumns}
+        />
       )}
     </section>
   );

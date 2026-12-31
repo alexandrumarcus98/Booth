@@ -6,7 +6,7 @@ export type HouseLibraryTab = 'all' | 'movies' | 'shows' | 'vault';
 export type HouseLibrarySort = 'recent' | 'name' | 'year';
 export type HouseLibraryQuality = 'all' | '2160p' | '1080p' | '720p';
 export type HouseLibraryAvailability = 'all' | 'ready' | 'missing';
-export type HouseLibraryView = 'posters' | 'list';
+export type HouseLibraryView = 'posters' | 'list' | 'table';
 
 export interface HouseLibraryEntry {
   titleId: string;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { CloseIcon, FiltersIcon, SearchIcon } from '@/components/ui';
+import { CloseIcon, FiltersIcon, SearchIcon, TableIcon, VirtualDataTable, type DataColumn } from '@/components/ui';
 import { PreviewLightbox } from '@/features/search/PreviewLightbox';
 import { ReleaseDetailModal } from '@/features/search/ReleaseDetailModal';
 import { ResultRow } from '@/features/search/ResultRow';
@@ -54,6 +54,7 @@ export function HouseSearch({
 }: HouseSearchProps) {
   const [filterOpen, setFilterOpen] = useState(false);
   const [expandedAllFiles, setExpandedAllFiles] = useState(false);
+  const [tableMode, setTableMode] = useState(false);
   const [lightbox, setLightbox] = useState<LightboxState | null>(null);
   const [detailItem, setDetailItem] = useState<SearchResultItem | null>(null);
   const [detailCategory, setDetailCategory] = useState('all');
@@ -170,6 +171,155 @@ export function HouseSearch({
       }}
       onOpenLightbox={setLightbox}
     />
+  );
+
+  const searchColumns = useMemo<DataColumn<SearchResultItem>[]>(
+    () => [
+      {
+        id: 'title',
+        label: 'Release',
+        primary: true,
+        hideable: false,
+        width: 'minmax(240px, 2.6fr)',
+        accessor: (it) => it.title,
+        render: (it) => (
+          <button
+            type="button"
+            className="vdt-title-btn"
+            onClick={() => {
+              setDetailCategory(search.resultsCategory);
+              setDetailItem(it);
+            }}
+          >
+            {it.title}
+          </button>
+        ),
+      },
+      {
+        id: 'indexer',
+        label: 'Indexer',
+        width: '120px',
+        accessor: (it) => it.indexer || '',
+        filterKind: 'select',
+        render: (it) => it.indexer || '—',
+      },
+      {
+        id: 'category',
+        label: 'Category',
+        width: '110px',
+        defaultVisible: false,
+        accessor: (it) => it.category || '',
+        filterKind: 'select',
+        render: (it) => it.category || '—',
+      },
+      {
+        id: 'res',
+        label: 'Quality',
+        width: '96px',
+        accessor: (it) => it.res || '',
+        filterKind: 'select',
+        render: (it) => it.res || '—',
+      },
+      {
+        id: 'size',
+        label: 'Size',
+        width: '100px',
+        numeric: true,
+        accessor: (it) => (typeof it.size === 'number' ? it.size : null),
+        render: (it) => it.size_formatted || '—',
+      },
+      {
+        id: 'seeders',
+        label: 'Seeds',
+        width: '84px',
+        numeric: true,
+        accessor: (it) => (typeof it.seeders === 'number' ? it.seeders : null),
+        filterKind: 'number-min',
+        filterPlaceholder: 'Min',
+        render: (it) => (typeof it.seeders === 'number' ? it.seeders : '—'),
+      },
+      {
+        id: 'leechers',
+        label: 'Peers',
+        width: '84px',
+        numeric: true,
+        defaultVisible: false,
+        accessor: (it) => (typeof it.leechers === 'number' ? it.leechers : null),
+        render: (it) => (typeof it.leechers === 'number' ? it.leechers : '—'),
+      },
+      {
+        id: 'score',
+        label: 'Score',
+        width: '84px',
+        numeric: true,
+        accessor: (it) => (typeof it.muuvies_score === 'number' ? it.muuvies_score : null),
+        filterKind: 'number-min',
+        filterPlaceholder: 'Min',
+        render: (it) => (typeof it.muuvies_score === 'number' ? it.muuvies_score : '—'),
+      },
+      {
+        id: 'status',
+        label: 'Status',
+        width: '120px',
+        accessor: (it) =>
+          it.in_library
+            ? 'In library'
+            : search.grabbedMap[it.guid] || it.already_grabbed
+              ? 'Grabbed'
+              : 'Available',
+        filterKind: 'select',
+        filterOptions: [
+          { value: 'In library', label: 'In library' },
+          { value: 'Grabbed', label: 'Grabbed' },
+          { value: 'Available', label: 'Available' },
+        ],
+        render: (it) => {
+          const inLib = Boolean(it.in_library);
+          const grabbed = Boolean(search.grabbedMap[it.guid] || it.already_grabbed);
+          return (
+            <span className={`ws-detail-badge${inLib || grabbed ? ' is-ok' : ''}`}>
+              {inLib ? 'In library' : grabbed ? 'Grabbed' : 'Available'}
+            </span>
+          );
+        },
+      },
+      {
+        id: 'actions',
+        label: 'Action',
+        isActions: true,
+        hideable: false,
+        sortable: false,
+        width: '140px',
+        render: (it) => {
+          const inLib = Boolean(it.in_library && it.library_item_id != null);
+          const grabbed = Boolean(search.grabbedMap[it.guid] || it.already_grabbed);
+          const grabbing = Boolean(search.grabbingMap[it.guid]);
+          if (inLib) {
+            return (
+              <button
+                type="button"
+                className="bp-pill bp-pill-solid"
+                onClick={() => onOpenPlayer(String(it.library_item_id), it.title)}
+              >
+                Watch
+              </button>
+            );
+          }
+          return (
+            <button
+              type="button"
+              className="bp-pill bp-pill-ghost"
+              disabled={grabbing || grabbed || it.can_grab === false}
+              onClick={() => triggerBestGrab(it)}
+            >
+              {grabbed ? 'Grabbed' : grabbing ? 'Getting…' : 'Get'}
+            </button>
+          );
+        },
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [search.grabbedMap, search.grabbingMap, search.resultsCategory, onOpenPlayer],
   );
 
   const headingText = search.query.trim() ? `Results for “${search.query.trim()}”` : 'Find';
@@ -450,20 +600,47 @@ export function HouseSearch({
       )}
 
       {/* Full file list toggle preserving every row action and shortcut */}
-      {search.filteredResults.length > 0 && grouped.titles.length > 0 && (
+      {search.filteredResults.length > 0 && (
         <div className="hl-title-section">
-          <div>
+          <div className="hl-library-controls">
+            {grouped.titles.length > 0 && (
+              <button
+                type="button"
+                className={`hl-quiet-btn${expandedAllFiles && !tableMode ? ' is-active' : ''}`}
+                onClick={() => {
+                  setTableMode(false);
+                  setExpandedAllFiles((v) => !v);
+                }}
+              >
+                {expandedAllFiles && !tableMode
+                  ? 'Hide full file list'
+                  : `All ${search.filteredResults.length} ${search.filteredResults.length === 1 ? 'file' : 'files'}`}
+              </button>
+            )}
             <button
               type="button"
-              className="hl-quiet-btn"
-              onClick={() => setExpandedAllFiles((v) => !v)}
+              className={`hl-quiet-btn${tableMode ? ' is-active' : ''}`}
+              aria-pressed={tableMode}
+              onClick={() => setTableMode((v) => !v)}
             >
-              {expandedAllFiles
-                ? 'Hide full file list'
-                : `All ${search.filteredResults.length} ${search.filteredResults.length === 1 ? 'file' : 'files'}`}
+              <TableIcon />
+              <span>{tableMode ? 'Hide table' : `Table (${search.filteredResults.length})`}</span>
             </button>
           </div>
-          {expandedAllFiles && (
+          {tableMode && (
+            <div className="hl-search-table-wrap">
+              <VirtualDataTable<SearchResultItem>
+                rows={search.filteredResults}
+                getRowKey={(it) => it.guid}
+                ariaLabel="Search results table"
+                storageKey="booth_vdt_cols_search"
+                searchPlaceholder="Filter search results…"
+                resetFiltersKey={`${vaultUnlocked}:${search.resultsCategory}`}
+                columns={searchColumns}
+              />
+            </div>
+          )}
+          {expandedAllFiles && !tableMode && grouped.titles.length > 0 && (
             <div className="hl-file-list">{search.filteredResults.map(renderResultRow)}</div>
           )}
         </div>

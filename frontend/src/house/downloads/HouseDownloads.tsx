@@ -7,6 +7,9 @@ import {
   PlayIcon,
   RefreshIcon,
   RowActionMenu,
+  TableIcon,
+  VirtualDataTable,
+  type DataColumn,
   type RowActionMenuItem,
 } from '@/components/ui';
 import { DeleteConfirmModal } from '@/features/downloads/DeleteConfirmModal';
@@ -63,6 +66,7 @@ export function HouseDownloads({
   const [deleteFiles, setDeleteFiles] = useState(false);
 
   const [filterOpen, setFilterOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
   const [searchQuery, setSearchQuery] = useState('');
   const [resolutionFilter, setResolutionFilter] = useState<ResolutionKey>('all');
   const filterInputRef = useRef<HTMLInputElement | null>(null);
@@ -250,6 +254,172 @@ export function HouseDownloads({
     );
   }
 
+  const downloadColumns = useMemo<DataColumn<EnrichedDownloadItem>[]>(
+    () => [
+      {
+        id: 'title',
+        label: 'Title',
+        primary: true,
+        hideable: false,
+        width: 'minmax(220px, 2.4fr)',
+        accessor: (e) => `${e.displayTitle} ${e.item.name}`,
+        render: (e) => {
+          const canOpen = Boolean(e.item.title_id || e.findAnotherTarget?.kind === 'title');
+          return (
+            <div>
+              {canOpen ? (
+                <button type="button" className="vdt-title-btn" onClick={() => openEntryTitle(e)}>
+                  {e.displayTitle}
+                </button>
+              ) : (
+                <span>{e.displayTitle}</span>
+              )}
+              {e.item.file_warning ? (
+                <div className="hl-dl-warn" role="note" style={{ marginTop: 4 }}>
+                  <AlertIcon />
+                  <span>{e.item.file_warning}</span>
+                </div>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'bucket',
+        label: 'State',
+        width: '120px',
+        accessor: (e) =>
+          e.bucket === 'incoming' ? 'Downloading' : e.bucket === 'waiting' ? 'Waiting' : 'Finished',
+        filterKind: 'select',
+        filterOptions: [
+          { value: 'Downloading', label: 'Downloading' },
+          { value: 'Waiting', label: 'Waiting' },
+          { value: 'Finished', label: 'Finished' },
+        ],
+        render: (e) => (
+          <span
+            className={`ws-detail-badge${
+              e.bucket === 'finished'
+                ? ' is-ok'
+                : e.item.file_warning || e.item.state.toLowerCase().includes('error')
+                  ? ' is-accent is-problem'
+                  : ''
+            }`}
+          >
+            {e.statusLabel}
+          </span>
+        ),
+      },
+      {
+        id: 'progress',
+        label: 'Progress',
+        width: '120px',
+        numeric: true,
+        accessor: (e) => Math.round(e.progressPct),
+        filterKind: 'number-min',
+        filterPlaceholder: 'Min %',
+        render: (e) => {
+          const pct = Math.round(e.progressPct);
+          return (
+            <div className="hl-progress-cell">
+              <span>{pct}%</span>
+              <div className="hl-progress-bar" aria-hidden="true">
+                <div className="hl-progress-fill" style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'size',
+        label: 'Size',
+        width: '100px',
+        numeric: true,
+        accessor: (e) => e.item.size ?? null,
+        sortValue: (e) => e.item.size ?? null,
+        render: (e) => e.item.size_formatted || '—',
+      },
+      {
+        id: 'speed',
+        label: 'Down speed',
+        width: '110px',
+        numeric: true,
+        accessor: (e) => e.item.download_speed ?? 0,
+        render: (e) => e.item.download_speed_formatted || '—',
+      },
+      {
+        id: 'upload',
+        label: 'Up speed',
+        width: '110px',
+        numeric: true,
+        defaultVisible: false,
+        accessor: (e) => e.item.upload_speed ?? 0,
+        render: (e) => e.item.upload_speed_formatted || '—',
+      },
+      {
+        id: 'eta',
+        label: 'ETA',
+        width: '100px',
+        numeric: true,
+        defaultVisible: false,
+        accessor: (e) => (e.item.eta_seconds && e.item.eta_seconds < 8640000 ? e.item.eta_seconds : null),
+        render: (e) => e.item.eta_formatted || '—',
+      },
+      {
+        id: 'seeds',
+        label: 'Seeds / Peers',
+        width: '120px',
+        numeric: true,
+        defaultVisible: false,
+        accessor: (e) => e.item.seeds ?? 0,
+        filterKind: 'number-min',
+        filterPlaceholder: 'Min seeds',
+        render: (e) => `${e.item.seeds ?? 0} / ${e.item.peers ?? 0}`,
+      },
+      {
+        id: 'category',
+        label: 'Category',
+        width: '120px',
+        accessor: (e) => e.item.category || '',
+        filterKind: 'select',
+        render: (e) => e.item.category || '—',
+      },
+      {
+        id: 'warning',
+        label: 'Warning',
+        width: '110px',
+        defaultVisible: false,
+        accessor: (e) => Boolean(e.item.file_warning),
+        filterKind: 'boolean',
+        render: (e) => (e.item.file_warning ? 'Yes' : 'No'),
+      },
+      {
+        id: 'actions',
+        label: 'Actions',
+        isActions: true,
+        hideable: false,
+        sortable: false,
+        width: '150px',
+        render: (e) => {
+          const isBusy = busyHash === e.item.hash;
+          return (
+            <>
+              {e.canWatchNow ? (
+                <button type="button" className="bp-pill bp-pill-ghost" disabled={isBusy} onClick={() => void watch(e)}>
+                  <PlayIcon />
+                  <span>Watch</span>
+                </button>
+              ) : null}
+              <RowActionMenu label={`More actions for ${e.displayTitle}`} items={buildMenuItems(e)} />
+            </>
+          );
+        },
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [busyHash, activePreviewHash],
+  );
+
   const clearFilters = () => {
     setSearchQuery('');
     setResolutionFilter('all');
@@ -277,6 +447,15 @@ export function HouseDownloads({
         </div>
 
         <div className="hl-library-controls">
+          <button
+            type="button"
+            className={`hl-quiet-btn${viewMode === 'table' ? ' is-active' : ''}`}
+            aria-pressed={viewMode === 'table'}
+            onClick={() => setViewMode((m) => (m === 'table' ? 'cards' : 'table'))}
+          >
+            <TableIcon />
+            <span>Table</span>
+          </button>
           <button
             type="button"
             className={`hl-quiet-btn${activeFilterCount > 0 ? ' is-active' : ''}`}
@@ -350,7 +529,26 @@ export function HouseDownloads({
         </div>
       ) : null}
 
-      {groups.incoming.length > 0 ? (
+      {viewMode === 'table' && enriched.length > 0 ? (
+        <div className="hl-dl-table-wrap">
+          <VirtualDataTable<EnrichedDownloadItem>
+            rows={filtered}
+            getRowKey={(entry) => entry.item.hash}
+            ariaLabel="Downloads table"
+            storageKey="booth_vdt_cols_downloads"
+            searchPlaceholder="Filter downloads…"
+            initialSort={{ columnId: 'progress', direction: 'desc' }}
+            resetFiltersKey={vaultUnlocked}
+            columns={downloadColumns}
+          />
+          {activePreviewHash ? (() => {
+            const match = enriched.find((e) => e.item.hash === activePreviewHash);
+            return match ? renderStoryboard(match) : null;
+          })() : null}
+        </div>
+      ) : null}
+
+      {viewMode === 'cards' && groups.incoming.length > 0 ? (
         <section className="hl-dl-section" aria-label="Coming in">
           <div className="hl-shelf-head">
             <h2 className="hl-shelf-title">Coming in</h2>
@@ -471,7 +669,7 @@ export function HouseDownloads({
         </section>
       ) : null}
 
-      {groups.waiting.length > 0 ? (
+      {viewMode === 'cards' && groups.waiting.length > 0 ? (
         <section className="hl-dl-section" aria-label="Waiting">
           <div className="hl-shelf-head">
             <h2 className="hl-shelf-title">Waiting</h2>
@@ -553,7 +751,7 @@ export function HouseDownloads({
         </section>
       ) : null}
 
-      {groups.finished.length > 0 ? (
+      {viewMode === 'cards' && groups.finished.length > 0 ? (
         <section className="hl-dl-section" aria-label="Finished">
           <div className="hl-shelf-head">
             <h2 className="hl-shelf-title">Finished</h2>
