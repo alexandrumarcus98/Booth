@@ -1,5 +1,5 @@
 import { formatTimeLeft } from '@/house/home/homeModel';
-import type { SearchResultItem, TitleCopy, TitleResponse } from '@/types/api';
+import type { SearchResultItem, TitleCopy, TitleEpisode, TitlePackFile, TitleResponse } from '@/types/api';
 
 export type TitleSizeBucket = 'xl' | 'lg' | 'md' | 'sm';
 
@@ -120,14 +120,73 @@ export function primaryActionFor(title: TitleResponse): TitlePrimaryAction {
   };
 }
 
-/** Format a copy's metadata parts (quality, source, size). */
+/** Format a copy's label and metadata parts (episode/pack, quality, source, size). */
 export function copyDetails(copy: TitleCopy): string {
   const parts: string[] = [];
+  if (copy.label) parts.push(copy.label);
   if (copy.resolution) parts.push(copy.resolution);
   if (copy.source) parts.push(copy.source);
   const size = formatFileSize(copy.size_bytes);
   if (size) parts.push(size);
   return parts.join(' · ') || 'Video file';
+}
+
+export function episodeMeta(ep: TitleEpisode): string {
+  const parts: string[] = [];
+  if (ep.air_date) parts.push(ep.air_date);
+  if (ep.has_file) {
+    if (ep.resolution) parts.push(ep.resolution);
+    if (ep.video_codec) parts.push(ep.video_codec.toUpperCase());
+    if (ep.audio_codec) parts.push(ep.audio_codec.toUpperCase());
+    const size = formatFileSize(ep.size_bytes);
+    if (size) parts.push(size);
+  }
+  return parts.join(' · ');
+}
+
+export interface SeasonBucket<T> {
+  season: number;
+  items: T[];
+  readyCount: number;
+}
+
+export function groupEpisodesBySeason(episodes: TitleEpisode[]): SeasonBucket<TitleEpisode>[] {
+  const map = new Map<number, TitleEpisode[]>();
+  for (const ep of episodes) {
+    const s = ep.season_number;
+    const list = map.get(s) ?? [];
+    list.push(ep);
+    map.set(s, list);
+  }
+  return [...map.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([season, list]) => {
+      const items = [...list].sort((a, b) => a.episode_number - b.episode_number);
+      return {
+        season,
+        items,
+        readyCount: items.filter((e) => e.has_file).length,
+      };
+    });
+}
+
+export function groupPackFilesBySeason(files: TitlePackFile[]): SeasonBucket<TitlePackFile>[] | null {
+  const hasAnySeason = files.some((f) => typeof f.season_number === 'number' && f.season_number > 0);
+  if (!hasAnySeason) return null;
+  const map = new Map<number, TitlePackFile[]>();
+  for (const f of files) {
+    const s = typeof f.season_number === 'number' && f.season_number > 0 ? f.season_number : 0;
+    const list = map.get(s) ?? [];
+    list.push(f);
+    map.set(s, list);
+  }
+  return [...map.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([season, items]) => ({
+      season,
+      items,
+      readyCount: items.filter((f) => f.complete).length,
+    }));
 }
 
 /** Pick the best recommended release from search results (prefers `ai_pick`, then score, then seeders). */

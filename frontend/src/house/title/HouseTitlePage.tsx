@@ -11,7 +11,11 @@ import { ApiError, apiFetch } from '@/lib/api';
 import type { LibraryResponse, SearchResponse, SearchResultItem } from '@/types/api';
 import {
   copyDetails,
+  episodeMeta,
+  formatFileSize,
   formatTitleFacts,
+  groupEpisodesBySeason,
+  groupPackFilesBySeason,
   primaryActionFor,
   rankVersionReleases,
   titleDisplaySize,
@@ -54,6 +58,8 @@ export function HouseTitlePage({
   const [versions, setVersions] = useState<SearchResultItem[]>([]);
   const [showAllVersions, setShowAllVersions] = useState(false);
   const [grabState, setGrabState] = useState<Record<string, GrabStatus>>({});
+  const [selectedSeason, setSelectedSeason] = useState<number | null>(null);
+  const [selectedPackSeason, setSelectedPackSeason] = useState<number | null>(null);
 
   // Reset version lookup state whenever navigating to a different title or vault state changes.
   useEffect(() => {
@@ -63,6 +69,8 @@ export function HouseTitlePage({
     setVersions([]);
     setShowAllVersions(false);
     setGrabState({});
+    setSelectedSeason(null);
+    setSelectedPackSeason(null);
   }, [titleId, vaultUnlocked]);
 
   const isAdult = title?.kind === 'adult';
@@ -231,6 +239,24 @@ export function HouseTitlePage({
   };
 
   const warnings = (title.copies ?? []).filter((c) => Boolean(c.file_warning));
+  const episodeSeasons = groupEpisodesBySeason(title.episodes ?? []);
+  const activeSeason =
+    selectedSeason !== null && episodeSeasons.some((b) => b.season === selectedSeason)
+      ? selectedSeason
+      : ([...episodeSeasons].reverse().find((b) => b.readyCount > 0)?.season ??
+        episodeSeasons[0]?.season ??
+        null);
+  const activeEpisodeBucket = episodeSeasons.find((b) => b.season === activeSeason) ?? null;
+
+  const packFiles = title.pack_files ?? [];
+  const packSeasons = packFiles.length >= 2 ? groupPackFilesBySeason(packFiles) : null;
+  const activePackSeason =
+    packSeasons && selectedPackSeason !== null && packSeasons.some((b) => b.season === selectedPackSeason)
+      ? selectedPackSeason
+      : (packSeasons?.[0]?.season ?? null);
+  const visiblePackFiles = packSeasons
+    ? (packSeasons.find((b) => b.season === activePackSeason)?.items ?? packFiles)
+    : packFiles;
 
   return (
     <section
@@ -293,9 +319,131 @@ export function HouseTitlePage({
         />
       </div>
 
+      {episodeSeasons.length > 0 && activeEpisodeBucket && (
+        <div className="hl-title-section">
+          <div className="hl-shelf-head">
+            <h2 className="hl-shelf-title">Episodes</h2>
+            {episodeSeasons.length > 1 && (
+              <div className="hl-season-tabs" role="tablist" aria-label="Seasons">
+                {episodeSeasons.map((bucket) => (
+                  <button
+                    key={bucket.season}
+                    type="button"
+                    role="tab"
+                    aria-selected={bucket.season === activeSeason}
+                    className={`hl-season-tab${bucket.season === activeSeason ? ' is-active' : ''}`}
+                    onClick={() => setSelectedSeason(bucket.season)}
+                  >
+                    {bucket.season === 0 ? 'Specials' : `Season ${bucket.season}`}
+                    <span className="hl-season-count">
+                      {bucket.readyCount}/{bucket.items.length}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <ul className="hl-rows">
+            {activeEpisodeBucket.items.map((ep) => {
+              const epLabel = `E${String(ep.episode_number).padStart(2, '0')} · ${ep.title}`;
+              const meta = episodeMeta(ep);
+              return (
+                <li key={ep.episode_id} className="hl-row">
+                  <div className="hl-row-main">
+                    <span className="hl-row-title">{epLabel}</span>
+                    {meta && <span className="hl-row-sub">{meta}</span>}
+                    {ep.warning && <span className="hl-row-problem">{ep.warning}</span>}
+                  </div>
+                  <div className="hl-row-end">
+                    <span className="hl-row-status">
+                      {ep.has_file ? 'Ready' : 'Not downloaded'}
+                    </span>
+                    {ep.has_file && ep.play_id && (
+                      <button
+                        type="button"
+                        className="hl-quiet-btn"
+                        onMouseEnter={() => onPrefetchManifest(ep.play_id!)}
+                        onClick={() =>
+                          onOpenPlayer(
+                            ep.play_id!,
+                            `${title.title} S${String(ep.season_number).padStart(2, '0')}E${String(ep.episode_number).padStart(2, '0')}`,
+                          )
+                        }
+                      >
+                        Watch
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
+      {packFiles.length >= 2 && (
+        <div className="hl-title-section">
+          <div className="hl-shelf-head">
+            <h2 className="hl-shelf-title">Files in this pack ({packFiles.length})</h2>
+            {packSeasons && packSeasons.length > 1 && (
+              <div className="hl-season-tabs" role="tablist" aria-label="Pack seasons">
+                {packSeasons.map((bucket) => (
+                  <button
+                    key={bucket.season}
+                    type="button"
+                    role="tab"
+                    aria-selected={bucket.season === activePackSeason}
+                    className={`hl-season-tab${bucket.season === activePackSeason ? ' is-active' : ''}`}
+                    onClick={() => setSelectedPackSeason(bucket.season)}
+                  >
+                    {bucket.season === 0 ? 'Other' : `Season ${bucket.season}`}
+                    <span className="hl-season-count">{bucket.items.length}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <ul className="hl-rows">
+            {visiblePackFiles.map((file) => {
+              const sizeLabel = formatFileSize(file.size_bytes);
+              const prefix =
+                typeof file.season_number === 'number' &&
+                file.season_number > 0 &&
+                typeof file.episode_number === 'number' &&
+                file.episode_number > 0
+                  ? `S${String(file.season_number).padStart(2, '0')}E${String(file.episode_number).padStart(2, '0')} · `
+                  : '';
+              return (
+                <li key={file.play_id} className="hl-row">
+                  <div className="hl-row-main">
+                    <span className="hl-row-title">{`${prefix}${file.name}`}</span>
+                    {sizeLabel && <span className="hl-row-sub">{sizeLabel}</span>}
+                  </div>
+                  <div className="hl-row-end">
+                    <span className="hl-row-status">
+                      {file.complete ? 'Ready' : `${Math.round(file.progress_pct ?? 0)}%`}
+                    </span>
+                    <button
+                      type="button"
+                      className="hl-quiet-btn"
+                      onMouseEnter={() => onPrefetchManifest(file.play_id)}
+                      onClick={() => onOpenPlayer(file.play_id, safeWatchTitle)}
+                    >
+                      {file.complete ? 'Watch' : 'Watch now'}
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
       <div className="hl-title-section">
         <div className="hl-shelf-head">
-          <h2 className="hl-shelf-title">Versions</h2>
+          <h2 className="hl-shelf-title">
+            {episodeSeasons.length > 0 ? 'Files & versions' : 'Versions'}
+          </h2>
           {!versionsOpen && (
             <button type="button" className="hl-quiet-btn" onClick={() => void loadVersions()}>
               Find other versions

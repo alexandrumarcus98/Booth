@@ -297,7 +297,11 @@ async def resolve_jellyfin_id(title: str, fallback_id: str, file_path: str = "")
 
 async def resolve_media_item(item_id: str, vault_unlocked: bool, title_hint: str | None = None) -> dict[str, Any]:
     if item_id.startswith("qb:"):
-        target_hash = item_id[3:].lower()
+        from backend.app.services.torrent_stream import parse_qb_item_id
+
+        target_hash, file_index = parse_qb_item_id(item_id)
+        if not target_hash:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media item not found")
         for t in await qb_client.get_queue(filter_status="all"):
             if str(t.get("hash", "")).lower() == target_hash:
                 is_adult = is_adult_torrent(t)
@@ -306,13 +310,53 @@ async def resolve_media_item(item_id: str, vault_unlocked: bool, title_hint: str
                         status_code=status.HTTP_404_NOT_FOUND,
                         detail="Media item not found",
                     )
+                display_title = str(t.get("name") or title_hint or target_hash)
+                file_path = str(t.get("content_path") or "")
+                canonical_id = f"qb:{target_hash}:{file_index}" if file_index is not None else f"qb:{target_hash}"
+                if file_index is not None:
+                    from backend.app.services.torrent_stream import pick_stream_file_by_index
+
+                    files = await qb_client.get_torrent_files(target_hash)
+                    picked = pick_stream_file_by_index(files, file_index)
+                    if picked is None:
+                        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video file not found")
+                    _, entry = picked
+                    rel_name = str(entry.get("name") or "")
+                    display_title = posixpath.basename(rel_name) or display_title
+                    save_path = str(t.get("save_path") or "")
+                    if save_path and rel_name:
+                        file_path = posixpath.join(save_path, rel_name)
                 return {
-                    "id": item_id,
-                    "title": t.get("name") or title_hint or target_hash,
+                    "id": canonical_id,
+                    "title": display_title,
                     "is_adult": is_adult,
-                    "file_path": t.get("content_path") or "",
+                    "file_path": file_path,
                 }
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media item not found")
+
+    if item_id.startswith("sonarr-ep:"):
+        raw_ep_id = item_id.removeprefix("sonarr-ep:").strip()
+        if not raw_ep_id.isdigit():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media item not found")
+        ep = await sonarr_client.fetch_episode_by_id(int(raw_ep_id))
+        ep_file = (ep or {}).get("episodeFile") or {}
+        ep_path = str(ep_file.get("path") or "")
+        if not ep or not ep.get("hasFile") or not ep_path:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Nothing is downloaded for this episode yet.",
+            )
+        series_title = str(((ep.get("series") or {}).get("title")) or title_hint or "Episode")
+        s_num = int(ep.get("seasonNumber") or 0)
+        e_num = int(ep.get("episodeNumber") or 0)
+        ep_title = str(ep.get("title") or "").strip()
+        full_title = f"{series_title} S{s_num:02d}E{e_num:02d}" + (f" - {ep_title}" if ep_title else "")
+        return {
+            "id": f"sonarr-ep:{int(raw_ep_id)}",
+            "title": full_title,
+            "is_adult": False,
+            "file_path": ep_path,
+        }
 
     await ensure_library_mirror_schema()
     svc, ext_id = item_id.split(":", 1) if ":" in item_id else (None, item_id)

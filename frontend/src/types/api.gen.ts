@@ -2487,12 +2487,23 @@ export interface components {
         TitleCopy: {
             /** Download Pct */
             download_pct?: number | null;
+            /** Episode Number */
+            episode_number?: number | null;
             /** File Warning */
             file_warning?: string | null;
+            /**
+             * Is Pack
+             * @default false
+             */
+            is_pack: boolean;
+            /** Label */
+            label?: string | null;
             /** Play Id */
             play_id: string;
             /** Resolution */
             resolution?: string | null;
+            /** Season Number */
+            season_number?: number | null;
             /**
              * Size Bytes
              * @default 0
@@ -2505,6 +2516,72 @@ export interface components {
              * @enum {string}
              */
             state: "ready" | "downloading";
+        };
+        /** TitleEpisode */
+        TitleEpisode: {
+            /** Air Date */
+            air_date?: string | null;
+            /** Audio Codec */
+            audio_codec?: string | null;
+            /** Episode Id */
+            episode_id: number;
+            /** Episode Number */
+            episode_number: number;
+            /**
+             * Has File
+             * @default false
+             */
+            has_file: boolean;
+            /**
+             * Jellyfin Compatible
+             * @default true
+             */
+            jellyfin_compatible: boolean;
+            /** Play Id */
+            play_id?: string | null;
+            /** Resolution */
+            resolution?: string | null;
+            /** Season Number */
+            season_number: number;
+            /**
+             * Size Bytes
+             * @default 0
+             */
+            size_bytes: number;
+            /** Title */
+            title: string;
+            /** Video Codec */
+            video_codec?: string | null;
+            /** Warning */
+            warning?: string | null;
+        };
+        /** TitlePackFile */
+        TitlePackFile: {
+            /**
+             * Complete
+             * @default false
+             */
+            complete: boolean;
+            /** Episode Number */
+            episode_number?: number | null;
+            /** Index */
+            index: number;
+            /** Name */
+            name: string;
+            /** Play Id */
+            play_id: string;
+            /**
+             * Progress Pct
+             * @default 0
+             */
+            progress_pct: number;
+            /** Season Number */
+            season_number?: number | null;
+            /**
+             * Size Bytes
+             * @default 0
+             */
+            size_bytes: number;
         };
         /** TitleResponse */
         TitleResponse: {
@@ -2532,6 +2609,8 @@ export interface components {
             duration_seconds: number;
             /** Episode Count */
             episode_count?: number | null;
+            /** Episodes */
+            episodes?: components["schemas"]["TitleEpisode"][];
             /**
              * First Episode Only
              * @default false
@@ -2544,6 +2623,8 @@ export interface components {
             kind: "movie" | "tv" | "adult";
             /** Overview */
             overview?: string | null;
+            /** Pack Files */
+            pack_files?: components["schemas"]["TitlePackFile"][];
             /** Play Id */
             play_id?: string | null;
             /**

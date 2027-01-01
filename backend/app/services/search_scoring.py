@@ -25,6 +25,10 @@ _GOOD_CODEC_RE = re.compile(
     re.IGNORECASE,
 )
 _BAD_CONTAINER_RE = re.compile(r"(?:\.(?:avi|wmv|iso)\b|\b(?:avi|wmv|iso)\b)", re.IGNORECASE)
+_ARCHIVE_OR_DISC_RE = re.compile(
+    r"(?:\.(?:rar|r00|zip|7z|img)\b|\b(?:rar|bdmv|sample)\b|\bcomplete[\s.]+uhd[\s.]+blu-?ray\b)",
+    re.IGNORECASE,
+)
 _HEAVY_REMUX_RE = re.compile(r"\b(?:remux|truehd|dts-?hd|dtshd)\b", re.IGNORECASE)
 _RELEASE_NOISE_TAIL_RE = re.compile(
     r"\b(?:2160p|1080p|720p|480p|360p|4k|uhd|fhd|sd|60fps|vr180|sbs|xxx|remux|blu-?ray|bdrip|web-?dl|webrip|hdtv|"
@@ -295,7 +299,7 @@ def _compute_wsm_components(
     # 3. Calibrated Quality & Browser Direct-Play compatibility (0.15)
     compat = 0.60
     clean_title = title.replace("_", " ")
-    bad_container = bool(_BAD_CONTAINER_RE.search(clean_title))
+    bad_container = bool(_BAD_CONTAINER_RE.search(clean_title) or _ARCHIVE_OR_DISC_RE.search(clean_title))
     is_game = bucket == "games"
     if is_game:
         # Games are downloaded, not streamed: ISO/repack and size are normal, so skip the video-playback penalties.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import posixpath
 import re
 from typing import Any, Literal, cast
 
@@ -10,8 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.ai_prompts import parse_release_attributes
 from backend.app.database import engine
-from backend.app.schemas import TitleCopy, TitleResponse
+from backend.app.schemas import TitleCopy, TitleEpisode, TitlePackFile, TitleResponse
 from backend.app.services import media_db
+from backend.app.services.arr_client import sonarr_client
 from backend.app.services.library_mirror import (
     _base_match_key,
     _clean_torrent_display_title,
@@ -20,9 +22,11 @@ from backend.app.services.library_mirror import (
     get_library_overview_from_mirror,
 )
 from backend.app.services.library_view import load_library_with_torrents, match_torrents
+from backend.app.services.qbittorrent import qb_client
 from backend.app.services.queue_safety import queue_warnings
 from backend.app.services.title_colours import set_colour
 from backend.app.services.title_facts import TitleFacts, load_facts, load_facts_by_tmdb, title_key
+from backend.app.services.torrent_stream import list_stream_files, parse_qb_item_id
 from backend.app.services.upstream_types import QBitTorrentInfo
 from backend.app.services.vault_rules import is_adult_torrent
 
@@ -173,9 +177,14 @@ async def _build_copies(
         if raw_ext.isdigit() and service in ("radarr", "sonarr", "whisparr"):
             arr_size, file_path = await _load_arr_file_info(service, int(raw_ext))
             resolution, source = _parse_attrs(file_path or str(item.get("title") or ""))
+            c_label, c_season, c_ep, c_pack = _copy_label(file_path or str(item.get("title") or ""), kind)
             copies.append(
                 TitleCopy(
                     play_id=tid,
+                    label=c_label,
+                    season_number=c_season,
+                    episode_number=c_ep,
+                    is_pack=c_pack,
                     resolution=resolution,
                     source=source,
                     size_bytes=arr_size,
@@ -216,10 +225,16 @@ async def _build_copies(
         progress = max(0.0, min(1.0, progress))
         t_ready = progress >= 0.999
         t_pct = 100 if t_ready else round(progress * 100)
-        resolution, source = _parse_attrs(str(t.get("name") or ""))
+        raw_t_name = str(t.get("name") or "")
+        resolution, source = _parse_attrs(raw_t_name)
+        c_label, c_season, c_ep, c_pack = _copy_label(raw_t_name, kind)
         copies.append(
             TitleCopy(
                 play_id=f"qb:{t_hash}",
+                label=c_label,
+                season_number=c_season,
+                episode_number=c_ep,
+                is_pack=c_pack,
                 resolution=resolution,
                 source=source,
                 size_bytes=t_size,
@@ -265,7 +280,142 @@ async def _build_copies(
                 )
             )
 
+    if kind == "tv":
+        copies.sort(
+            key=lambda c: (
+                c.season_number if c.season_number is not None else 999,
+                0 if c.is_pack else 1,
+                c.episode_number if c.episode_number is not None else 999,
+                -c.size_bytes,
+            )
+        )
     return copies
+
+
+_EP_PARSE_RE = re.compile(r"(?i)(?:\bS(\d{1,2})\s*E(\d{1,3})\b|\b(\d{1,2})x(\d{2})\b)")
+_SEASON_PACK_RE = re.compile(r"(?i)(?:\bS(\d{1,2})(?!\s*E\d)\b|\bseason[\s._-]*(\d{1,2})\b|\bcomplete[\s._-]*series\b)")
+
+
+def _copy_label(
+    raw_name: str, kind: Literal["movie", "tv", "adult"]
+) -> tuple[str | None, int | None, int | None, bool]:
+    text = (raw_name or "").strip()
+    if not text:
+        return None, None, None, False
+    base = posixpath.basename(text.replace("\\", "/")) or text
+    if kind == "tv":
+        ep_m = _EP_PARSE_RE.search(base)
+        if ep_m:
+            s_num = int(ep_m.group(1) or ep_m.group(3))
+            e_num = int(ep_m.group(2) or ep_m.group(4))
+            return f"S{s_num:02d}E{e_num:02d}", s_num, e_num, False
+        sp_m = _SEASON_PACK_RE.search(base)
+        if sp_m:
+            raw_s = sp_m.group(1) or sp_m.group(2)
+            if raw_s:
+                s_num = int(raw_s)
+                return f"Season {s_num} pack", s_num, None, True
+            return "Complete series pack", None, None, True
+    cleaned = _clean_torrent_display_title(base, strip_year=False) or base
+    return cleaned[:96], None, None, False
+
+
+_NON_WEB_AUDIO_RE = re.compile(r"(?i)\b(?:dts|truehd|mlp)\b")
+
+
+async def _build_episodes(title_id: str) -> list[TitleEpisode]:
+    if not title_id.startswith("sonarr:"):
+        return []
+    raw_id = title_id.removeprefix("sonarr:")
+    if not raw_id.isdigit():
+        return []
+    rows = await sonarr_client.fetch_series_episodes(int(raw_id))
+    out: list[TitleEpisode] = []
+    for row in rows:
+        ep_id = row.get("id")
+        if not isinstance(ep_id, int):
+            continue
+        season_num = int(row.get("seasonNumber") or 0)
+        ep_num = int(row.get("episodeNumber") or 0)
+        if season_num <= 0 and not row.get("hasFile"):
+            continue
+        has_file = bool(row.get("hasFile"))
+        ep_file = row.get("episodeFile") or {}
+        mi = ep_file.get("mediaInfo") or {}
+        rel_path = str(ep_file.get("relativePath") or ep_file.get("path") or "")
+        resolution, _ = _parse_attrs(rel_path) if rel_path else (None, None)
+        video_codec = str(mi.get("videoCodec") or "").strip() or None
+        audio_codec = str(mi.get("audioCodec") or "").strip() or None
+        warning: str | None = None
+        if rel_path.lower().endswith(".m2ts"):
+            warning = "Raw Blu-ray stream (.m2ts); may buffer heavily."
+        elif audio_codec and _NON_WEB_AUDIO_RE.search(audio_codec):
+            warning = f"{audio_codec} audio may need Jellyfin conversion in browsers."
+        out.append(
+            TitleEpisode(
+                episode_id=ep_id,
+                season_number=season_num,
+                episode_number=ep_num,
+                title=str(row.get("title") or f"Episode {ep_num}"),
+                air_date=str(row.get("airDate") or "") or None,
+                has_file=has_file,
+                play_id=f"sonarr-ep:{ep_id}" if has_file else None,
+                size_bytes=int(ep_file.get("size") or 0) if has_file else 0,
+                resolution=resolution,
+                video_codec=video_codec,
+                audio_codec=audio_codec,
+                jellyfin_compatible=bool(has_file and not rel_path.lower().endswith(".m2ts")),
+                warning=warning,
+            )
+        )
+    out.sort(key=lambda e: (e.season_number, e.episode_number))
+    return out
+
+
+async def _build_pack_files(title_id: str, copies: list[TitleCopy]) -> list[TitlePackFile]:
+    candidate_hash: str | None = None
+    if title_id.startswith("qb:"):
+        candidate_hash, _ = parse_qb_item_id(title_id)
+    if candidate_hash is None:
+        for copy in copies:
+            if copy.play_id.startswith("qb:"):
+                candidate_hash, _ = parse_qb_item_id(copy.play_id)
+                if candidate_hash:
+                    break
+    if not candidate_hash:
+        return []
+    files = await qb_client.get_torrent_files(candidate_hash)
+    if not files:
+        return []
+    watchable = list_stream_files(files)
+    if len(watchable) < 2:
+        return []
+    out: list[TitlePackFile] = []
+    for pos, entry in watchable:
+        raw_name = str(entry.get("name") or "")
+        display = posixpath.basename(raw_name.replace("\\", "/")) or raw_name
+        ep_match = _EP_PARSE_RE.search(display)
+        s_num = int(ep_match.group(1) or ep_match.group(3)) if ep_match else None
+        e_num = int(ep_match.group(2) or ep_match.group(4)) if ep_match else None
+        try:
+            prog = float(entry.get("progress") or 0.0)
+        except TypeError, ValueError:
+            prog = 0.0
+        prog = max(0.0, min(1.0, prog))
+        complete = prog >= 0.999
+        out.append(
+            TitlePackFile(
+                index=pos,
+                name=display,
+                play_id=f"qb:{candidate_hash}:{pos}",
+                size_bytes=int(entry.get("size") or 0),
+                complete=complete,
+                progress_pct=100 if complete else round(prog * 100),
+                season_number=s_num,
+                episode_number=e_num,
+            )
+        )
+    return out
 
 
 async def build_title(
@@ -336,6 +486,8 @@ async def build_title(
             facts = await load_facts_by_tmdb(kind, int(item["tmdb_id"]))
 
     copies = await _build_copies(kind, item, torrents)
+    episodes = await _build_episodes(tid) if kind == "tv" else []
+    pack_files = await _build_pack_files(tid, copies)
     ready_copies = [c for c in copies if c.state == "ready"]
     dl_copies = [c for c in copies if c.state == "downloading"]
 
@@ -399,4 +551,6 @@ async def build_title(
         duration_seconds=duration_seconds,
         completed=completed,
         copies=copies,
+        episodes=episodes,
+        pack_files=pack_files,
     )

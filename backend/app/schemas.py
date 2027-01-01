@@ -562,12 +562,43 @@ class LibraryOverviewResponse(BaseModel):
 
 class TitleCopy(BaseModel):
     play_id: str
+    label: str | None = None
+    season_number: int | None = None
+    episode_number: int | None = None
+    is_pack: bool = False
     resolution: str | None = None
     source: str | None = None
     size_bytes: int = 0
     state: Literal["ready", "downloading"]
     download_pct: int | None = None
     file_warning: str | None = None
+
+
+class TitleEpisode(BaseModel):
+    episode_id: int
+    season_number: int
+    episode_number: int
+    title: str
+    air_date: str | None = None
+    has_file: bool = False
+    play_id: str | None = None
+    size_bytes: int = 0
+    resolution: str | None = None
+    video_codec: str | None = None
+    audio_codec: str | None = None
+    jellyfin_compatible: bool = True
+    warning: str | None = None
+
+
+class TitlePackFile(BaseModel):
+    index: int
+    name: str
+    play_id: str
+    size_bytes: int = 0
+    complete: bool = False
+    progress_pct: int = 0
+    season_number: int | None = None
+    episode_number: int | None = None
 
 
 class TitleResponse(BaseModel):
@@ -591,6 +622,8 @@ class TitleResponse(BaseModel):
     duration_seconds: float = 0.0
     completed: bool = False
     copies: list[TitleCopy] = Field(default_factory=list)
+    episodes: list[TitleEpisode] = Field(default_factory=list)
+    pack_files: list[TitlePackFile] = Field(default_factory=list)
 
 
 class SearchLogItem(BaseModel):

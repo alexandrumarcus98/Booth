@@ -20,6 +20,10 @@ PIECE_HAVE = 2
 
 _HEX40 = re.compile(r"\A[0-9a-fA-F]{40}\Z")
 _B32 = re.compile(r"\A[A-Z2-7]{32}\Z")
+_QB_ITEM_RE = re.compile(r"\Aqb:([0-9a-fA-F]{40})(?::(\d{1,5}))?\Z", re.IGNORECASE)
+_EP_NUM_RE = re.compile(r"(?i)(?:\bS(\d{1,2})\s*E(\d{1,3})\b|\b(\d{1,2})x(\d{2})\b)")
+_NATURAL_TOKEN_RE = re.compile(r"(\d+)")
+MIN_PACK_VIDEO_BYTES = 20 * 1024 * 1024
 
 VIDEO_EXTENSIONS = (
     ".mkv",
@@ -112,6 +116,73 @@ def normalize_info_hash(value: str | None) -> str | None:
 # ---------------------------------------------------------------------------
 
 
+def parse_qb_item_id(item_id: str | None) -> tuple[str | None, int | None]:
+    """Parse `qb:<hash>` or `qb:<hash>:<file_index>` into `(lowercase_hash, file_index)`."""
+    raw = (item_id or "").strip()
+    m = _QB_ITEM_RE.match(raw)
+    if not m:
+        return None, None
+    idx = int(m.group(2)) if m.group(2) is not None else None
+    return m.group(1).lower(), idx
+
+
+def _is_sample_name(name: str) -> bool:
+    parts = name.replace("\\", "/").lower().split("/")
+    return any(seg == "sample" for seg in parts[:-1]) or "sample" in parts[-1]
+
+
+def _natural_sort_key(name: str) -> tuple[Any, ...]:
+    base = name.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    ep = _EP_NUM_RE.search(base)
+    if ep:
+        s_num = int(ep.group(1) or ep.group(3))
+        e_num = int(ep.group(2) or ep.group(4))
+        return (0, s_num, e_num, [int(t) if t.isdigit() else t for t in _NATURAL_TOKEN_RE.split(base)])
+    return (1, 0, 0, [int(t) if t.isdigit() else t for t in _NATURAL_TOKEN_RE.split(base)])
+
+
+def list_stream_files(
+    files: Sequence[dict[str, Any]],
+    *,
+    min_bytes: int = MIN_PACK_VIDEO_BYTES,
+) -> list[tuple[int, dict[str, Any]]]:
+    """Return all watchable non-sample video files in natural watch order.
+
+    Each tuple is `(position_in_torrent, file_entry)`. Falls back to smaller
+    non-sample video files if none meet `min_bytes`.
+    """
+    large: list[tuple[int, dict[str, Any]]] = []
+    small: list[tuple[int, dict[str, Any]]] = []
+    for pos, f in enumerate(files):
+        name = str(f.get("name") or "")
+        if not name.lower().endswith(VIDEO_EXTENSIONS) or _is_sample_name(name):
+            continue
+        size = int(f.get("size") or 0)
+        if size >= min_bytes:
+            large.append((pos, f))
+        else:
+            small.append((pos, f))
+    candidates = large or small
+    candidates.sort(key=lambda pair: _natural_sort_key(str(pair[1].get("name") or "")))
+    return candidates
+
+
+def pick_stream_file_by_index(
+    files: Sequence[dict[str, Any]],
+    file_index: int | None,
+) -> tuple[int, dict[str, Any]] | None:
+    """Return `(pos, entry)` for an explicit torrent file index if it is a watchable video."""
+    if file_index is None:
+        return pick_stream_file(files)
+    if file_index < 0 or file_index >= len(files):
+        return None
+    entry = files[file_index]
+    name = str(entry.get("name") or "")
+    if not name.lower().endswith(VIDEO_EXTENSIONS) or _is_sample_name(name):
+        return None
+    return file_index, entry
+
+
 def pick_stream_file(
     files: Sequence[dict[str, Any]],
 ) -> tuple[int, dict[str, Any]] | None:
@@ -125,9 +196,7 @@ def pick_stream_file(
         lower = name.lower()
         if not lower.endswith(VIDEO_EXTENSIONS):
             continue
-        parts = lower.split("/")
-        is_sample = any(seg == "sample" for seg in parts[:-1]) or "sample" in parts[-1]
-        not_sample = 0 if is_sample else 1
+        not_sample = 0 if _is_sample_name(name) else 1
         score = (not_sample, int(f.get("size") or 0))
         if best is None or score > best[0]:
             best = (score, pos, f)

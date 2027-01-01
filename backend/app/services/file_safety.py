@@ -48,6 +48,10 @@ EXECUTABLE_EXTENSIONS = frozenset(
 # Known-harmless marker files shipped inside genuine releases.
 HARMLESS_FILE_NAMES = frozenset({"rarbg_do_not_mirror.exe"})
 
+# Archive and disc-image extensions that neither Booth nor Jellyfin can stream directly.
+ARCHIVE_EXTENSIONS = frozenset({".rar", ".7z", ".zip", ".tar", ".gz", ".bz2", ".xz", ".iso", ".img"})
+_RAR_PART_RE = re.compile(r"\.r\d{2,3}\Z")
+
 # A real video file is at least this big; anything smaller is a sample or a lure.
 MIN_VIDEO_BYTES = 20 * 1024 * 1024
 
@@ -84,27 +88,51 @@ def looks_like_media(name: str, category: str) -> bool:
     return bool(_MEDIA_NAME_RE.search(name or ""))
 
 
+def _is_sample_path(path: str) -> bool:
+    parts = path.replace("\\", "/").lower().split("/")
+    return any(seg == "sample" for seg in parts[:-1]) or "sample" in parts[-1]
+
+
+def _is_archive_path(path: str) -> bool:
+    ext = _ext(path)
+    return ext in ARCHIVE_EXTENSIONS or bool(_RAR_PART_RE.match(ext))
+
+
 def assess_files(name: str, category: str, files: Iterable[tuple[str, int]]) -> FileVerdict | None:
     """Judge a torrent's `(path, size)` list. None means nothing to report."""
     entries = [(str(p or ""), int(s or 0)) for p, s in files]
     if not entries or not looks_like_media(name, category):
         return None
 
+    has_watchable_video = any(
+        _ext(p) in VIDEO_EXTENSIONS and s >= MIN_VIDEO_BYTES and not _is_sample_path(p) for p, s in entries
+    )
     programs = [p for p, _ in entries if _ext(p) in EXECUTABLE_EXTENSIONS and _basename(p) not in HARMLESS_FILE_NAMES]
-    if not programs:
-        return None
+    if programs:
+        exts = sorted({_ext(p) for p in programs})
+        kinds = ", ".join(exts)
+        # `Episode.mkv.exe`: a program dressed up as a video.
+        disguised = any(_ext(_basename(p)[: -len(_ext(p))]) in VIDEO_EXTENSIONS for p in programs)
+        has_video = any(_ext(p) in VIDEO_EXTENSIONS and s >= MIN_VIDEO_BYTES for p, s in entries)
 
-    exts = sorted({_ext(p) for p in programs})
-    kinds = ", ".join(exts)
-    # `Episode.mkv.exe`: a program dressed up as a video.
-    disguised = any(_ext(_basename(p)[: -len(_ext(p))]) in VIDEO_EXTENSIONS for p in programs)
-    has_video = any(_ext(p) in VIDEO_EXTENSIONS and s >= MIN_VIDEO_BYTES for p, s in entries)
+        if disguised:
+            return FileVerdict(True, f"A program ({kinds}) is disguised as a video file. Likely malware: delete it.")
+        if not has_video:
+            return FileVerdict(True, f"No video, only a program ({kinds}). Likely a fake release carrying malware.")
+        return FileVerdict(False, f"Contains a program ({kinds}) next to the video. Don't open it.")
 
-    if disguised:
-        return FileVerdict(True, f"A program ({kinds}) is disguised as a video file. Likely malware: delete it.")
-    if not has_video:
-        return FileVerdict(True, f"No video, only a program ({kinds}). Likely a fake release carrying malware.")
-    return FileVerdict(False, f"Contains a program ({kinds}) next to the video. Don't open it.")
+    if not has_watchable_video:
+        if any(_is_archive_path(p) for p, _ in entries):
+            return FileVerdict(
+                True,
+                "Packed in archive files (no watchable video inside). Not playable in Booth or Jellyfin.",
+            )
+        if any(_ext(p) in VIDEO_EXTENSIONS and _is_sample_path(p) for p, _ in entries):
+            return FileVerdict(
+                True,
+                "Only a sample clip was found (no full watchable video inside).",
+            )
+    return None
 
 
 # ---------------------------------------------------------------------------
