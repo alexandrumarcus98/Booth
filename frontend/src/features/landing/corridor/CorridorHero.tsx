@@ -292,7 +292,7 @@ export function CorridorHero({
         type="button"
         className="cr-scroll-seal cr-hide-mobile"
         onClick={onEnterCorridor}
-        aria-label="Scroll into 3D corridor"
+        aria-label="Scroll to descend · 3D cinema archive — enter 3D corridor"
         style={{ opacity: (revealed ? 1 : 0) * (1 - clamped) }}
       >
         <svg ref={badgeRef} viewBox="0 0 120 120" className="cr-seal-svg" aria-hidden="true">
