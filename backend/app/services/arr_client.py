@@ -1,13 +1,17 @@
 import asyncio
 import logging
 import re
+import time
+from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from backend.app.config import settings
 from backend.app.services.http_clients import get_search_client, get_telemetry_client
 from backend.app.services.url_safety import (
     has_control_chars,
+    is_prowlarr_origin,
     is_valid_magnet_uri,
     validate_download_url,
 )
@@ -133,6 +137,76 @@ def _rejection_messages(row: dict[str, Any]) -> list[str]:
     return out
 
 
+_PROWLARR_ORIGIN_CACHE_TTL_SECONDS = 300.0
+_PROWLARR_ORIGIN_NEG_CACHE_TTL_SECONDS = 30.0
+_TUNNEL_ONLY_HOSTS = frozenset({"seedbox-tunnel"})
+
+
+def _parse_origin_and_prefix(raw: str) -> tuple[str, int, str] | None:
+    """Return (origin, effective_port, normalized_path_prefix) for a clean http(s) URL, or None."""
+    text = (raw or "").strip()
+    if not text or has_control_chars(text):
+        return None
+    try:
+        parsed = urlsplit(text)
+        scheme = (parsed.scheme or "").lower()
+        if scheme not in ("http", "https"):
+            return None
+        if parsed.username is not None or parsed.password is not None:
+            return None
+        host = (parsed.hostname or "").rstrip(".").lower()
+        if not host:
+            return None
+        port = int(parsed.port) if parsed.port is not None else (443 if scheme == "https" else 80)
+        netloc = parsed.netloc
+        path_prefix = (parsed.path or "").rstrip("/")
+        return f"{scheme}://{netloc}", port, path_prefix
+    except ValueError:
+        return None
+
+
+def _rewrite_url_origin(raw_url: str, target_origin: str) -> str:
+    """Replace only scheme and netloc of raw_url with target_origin, preserving path, query, and fragment."""
+    src = urlsplit(raw_url)
+    dst = urlsplit(target_origin)
+    return urlunsplit((dst.scheme, dst.netloc, src.path, src.query, src.fragment))
+
+
+def _pick_prowlarr_origin_from_indexers(indexers: Any, prowlarr_url: str) -> str | None:
+    """Find the most common Prowlarr-synced indexer origin from an *arr /api/v3/indexer payload."""
+    if not isinstance(indexers, list):
+        return None
+    p_info = _parse_origin_and_prefix(prowlarr_url)
+    if not p_info:
+        return None
+    _, p_port, p_prefix = p_info
+    counts: Counter[str] = Counter()
+    for idx in indexers:
+        if not isinstance(idx, dict):
+            continue
+        fields = idx.get("fields")
+        if not isinstance(fields, list):
+            continue
+        for field in fields:
+            if not isinstance(field, dict) or field.get("name") != "baseUrl":
+                continue
+            val = field.get("value")
+            if not isinstance(val, str):
+                continue
+            parsed = _parse_origin_and_prefix(val)
+            if not parsed:
+                continue
+            origin, port, path = parsed
+            if port != p_port:
+                continue
+            if p_prefix and not (path == p_prefix or path.startswith(f"{p_prefix}/")):
+                continue
+            counts[origin] += 1
+    if not counts:
+        return None
+    return counts.most_common(1)[0][0]
+
+
 def _push_decision(res: Any) -> tuple[bool, str | None]:
     """Read a `/release/push` response: (accepted, reason when not accepted).
 
@@ -183,6 +257,7 @@ class ArrClient:
         self._static_base_url = base_url.rstrip("/")
         self._static_api_key = api_key
         self._static_root_folder = root_folder
+        self._prowlarr_origin_cache: tuple[tuple[str, str, str], float, str | None] | None = None
 
     @property
     def base_url(self) -> str:
@@ -465,6 +540,7 @@ class ArrClient:
             "monitored": True,
         }
 
+        # When pushing an explicit release, avoid racing *arr auto-search against it.
         if is_sonarr:
             payload.update(
                 {
@@ -472,7 +548,7 @@ class ArrClient:
                     "titleSlug": item.get("titleSlug"),
                     "images": item.get("images", []),
                     "seasons": item.get("seasons", []),
-                    "addOptions": {"searchForMissingEpisodes": True},
+                    "addOptions": {"searchForMissingEpisodes": not bool(download_url)},
                 }
             )
         else:
@@ -482,7 +558,7 @@ class ArrClient:
                     "year": year or item.get("year"),
                     "titleSlug": item.get("titleSlug"),
                     "images": item.get("images", []),
-                    "addOptions": {"searchForMovie": True},
+                    "addOptions": {"searchForMovie": not bool(download_url)},
                 }
             )
 
@@ -500,6 +576,15 @@ class ArrClient:
                 if download_url:
                     pushed, reason = await self.push_release_with_reason(title, download_url, protocol)
                     if not pushed:
+                        added_id: int | None = None
+                        try:
+                            body = res.json()
+                            if isinstance(body, dict) and isinstance(body.get("id"), int):
+                                added_id = body["id"]
+                        except Exception:
+                            added_id = None
+                        if added_id:
+                            await self.trigger_search(media_id=added_id)
                         return (
                             True,
                             f"Added to {self.name}, but it did not take this release ({reason}). "
@@ -604,6 +689,70 @@ class ArrClient:
         ok, _reason = await self.push_release_with_reason(title, download_url, protocol)
         return ok
 
+    async def _discover_prowlarr_arr_origin(self) -> str | None:
+        """Resolve the Prowlarr origin reachable from this *arr instance via config or /api/v3/indexer."""
+        configured = _parse_origin_and_prefix(settings.PROWLARR_ARR_URL)
+        if configured:
+            return configured[0]
+        if not self.api_key or not self.base_url:
+            return None
+
+        cache_key = (self.base_url, settings.PROWLARR_URL, settings.PROWLARR_ARR_URL)
+        now = time.monotonic()
+        cached = self._prowlarr_origin_cache
+        if cached and cached[0] == cache_key and now < cached[1]:
+            return cached[2]
+
+        origin: str | None = None
+        try:
+            client = get_search_client()
+            res = await client.get(
+                self._url("/api/v3/indexer"),
+                headers=self._get_headers(),
+                timeout=4.0,
+            )
+            if res.status_code == 200:
+                origin = _pick_prowlarr_origin_from_indexers(res.json(), settings.PROWLARR_URL)
+        except Exception as exc:
+            logger.debug("%s indexer lookup for Prowlarr origin failed: %s", self.name, type(exc).__name__)
+
+        ttl = _PROWLARR_ORIGIN_CACHE_TTL_SECONDS if origin else _PROWLARR_ORIGIN_NEG_CACHE_TTL_SECONDS
+        self._prowlarr_origin_cache = (cache_key, now + ttl, origin)
+        return origin
+
+    async def _prepare_push_url(self, clean_url: str) -> tuple[str | None, str | None]:
+        """Validate download_url and rewrite tunnel-only Prowlarr URLs to an *arr-reachable origin."""
+        if is_valid_magnet_uri(clean_url):
+            return clean_url, None
+        ok_url, unsafe_reason = await validate_download_url(clean_url, allow_prowlarr=True)
+        if not ok_url:
+            logger.warning(
+                "Blocked unsafe download_url before %s release/push: %s",
+                self.name,
+                unsafe_reason,
+            )
+            return None, "Download link was blocked as unsafe."
+        if is_prowlarr_origin(clean_url):
+            configured = _parse_origin_and_prefix(settings.PROWLARR_ARR_URL)
+            if configured:
+                return _rewrite_url_origin(clean_url, configured[0]), None
+            host = (urlsplit(clean_url).hostname or "").rstrip(".").lower()
+            if host in _TUNNEL_ONLY_HOSTS:
+                discovered = await self._discover_prowlarr_arr_origin()
+                if not discovered:
+                    logger.warning(
+                        "%s cannot resolve tunnel host %s and no Prowlarr indexer origin was found.",
+                        self.name,
+                        host,
+                    )
+                    return (
+                        None,
+                        f"{self.name} cannot reach the internal Prowlarr tunnel URL. "
+                        "Set PROWLARR_ARR_URL or use Direct to qBittorrent.",
+                    )
+                return _rewrite_url_origin(clean_url, discovered), None
+        return clean_url, None
+
     async def push_release_with_reason(
         self, title: str, download_url: str, protocol: str = "torrent"
     ) -> tuple[bool, str | None]:
@@ -616,15 +765,9 @@ class ArrClient:
         clean_url = (download_url or "").strip()
         if not clean_url or has_control_chars(clean_url):
             return False, "No usable download link."
-        if not is_valid_magnet_uri(clean_url):
-            ok_url, unsafe_reason = await validate_download_url(clean_url, allow_prowlarr=True)
-            if not ok_url:
-                logger.warning(
-                    "Blocked unsafe download_url before %s release/push: %s",
-                    self.name,
-                    unsafe_reason,
-                )
-                return False, "Download link was blocked as unsafe."
+        push_url, prep_error = await self._prepare_push_url(clean_url)
+        if not push_url:
+            return False, prep_error
         try:
             client = get_search_client()
             res = await client.post(
@@ -632,7 +775,7 @@ class ArrClient:
                 headers=self._get_headers(),
                 json={
                     "title": title,
-                    "downloadUrl": clean_url,
+                    "downloadUrl": push_url,
                     "protocol": protocol,
                     "publishDate": "2026-01-01T00:00:00Z",
                 },

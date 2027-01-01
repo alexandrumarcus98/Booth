@@ -66,6 +66,9 @@ class Settings(BaseSettings):
 
     PROWLARR_URL: str = "http://127.0.0.1:9696"
     PROWLARR_API_KEY: str = ""
+    # Optional Prowlarr origin reachable from Radarr/Sonarr/Whisparr when PROWLARR_URL uses a tunnel hostname;
+    # leave blank to auto-discover from each *arr app's Prowlarr-synced /api/v3/indexer baseUrls.
+    PROWLARR_ARR_URL: str = ""
     SEARCH_DEADLINE_SECONDS: float = 4.0
     SEARCH_STREAM_DEADLINE_SECONDS: float = 8.0
     # Log 1 in N successful requests to frontend polling endpoints (0 = never); errors are always logged.

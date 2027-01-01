@@ -106,6 +106,7 @@ async def test_arr_monitor_cleans_release_title_for_sonarr_and_radarr(monkeypatc
 
     monkeypatch.setattr(grab_router.sonarr_client, "api_key", "test-sonarr-key")
     monkeypatch.setattr(grab_router.radarr_client, "api_key", "test-radarr-key")
+    monkeypatch.setattr(settings, "PROWLARR_ARR_URL", "http://10.20.30.40:9696")
 
     fake_client = MagicMock()
     monkeypatch.setattr("backend.app.services.arr_client.get_search_client", lambda: fake_client)
@@ -158,8 +159,13 @@ async def test_arr_monitor_cleans_release_title_for_sonarr_and_radarr(monkeypatc
         # First POST adds the series, second POST pushes the raw release title
         assert fake_client.post.call_args_list[0].args[0].endswith("/api/v3/series")
         assert fake_client.post.call_args_list[0].kwargs["json"]["title"] == "Dexter: Resurrection"
+        assert fake_client.post.call_args_list[0].kwargs["json"]["addOptions"]["searchForMissingEpisodes"] is False
         assert fake_client.post.call_args_list[1].args[0].endswith("/api/v3/release/push")
         assert fake_client.post.call_args_list[1].kwargs["json"]["title"] == raw_tv
+        assert (
+            fake_client.post.call_args_list[1].kwargs["json"]["downloadUrl"]
+            == "http://10.20.30.40:9696/prowlarr/10/download?apikey=x"
+        )
 
         # 2. Radarr: if "Dune Part Two 2024" returns empty, falls back to "Dune Part Two" and matches year=2024
         fake_client.get = AsyncMock(
@@ -203,6 +209,7 @@ async def test_arr_monitor_cleans_release_title_for_sonarr_and_radarr(monkeypatc
         assert fake_client.get.call_args_list[0].kwargs["params"] == {"term": "Dune Part Two 2024"}
         assert fake_client.get.call_args_list[1].kwargs["params"] == {"term": "Dune Part Two"}
         assert fake_client.post.call_args_list[0].kwargs["json"]["tmdbId"] == 693134
+        assert fake_client.post.call_args_list[0].kwargs["json"]["addOptions"]["searchForMovie"] is False
 
 
 @pytest.mark.asyncio
@@ -347,6 +354,7 @@ async def test_arr_grab_reports_rejected_push_instead_of_claiming_success(monkey
     from backend.app.routers import grab as grab_router
 
     monkeypatch.setattr(grab_router.sonarr_client, "api_key", "test-sonarr-key")
+    monkeypatch.setattr(settings, "PROWLARR_ARR_URL", "http://10.20.30.40:9696")
     fake_client = MagicMock()
     monkeypatch.setattr("backend.app.services.arr_client.get_search_client", lambda: fake_client)
 
@@ -415,3 +423,119 @@ async def test_quick_grab_tv_uses_shows_category(monkeypatch):
         assert res.status_code == 200
         assert add_mock.await_args.kwargs["category"] == "shows"
         assert "'shows'" in res.json()["message"]
+
+
+def test_prowlarr_origin_picker_and_rewriter():
+    from backend.app.services.arr_client import _pick_prowlarr_origin_from_indexers, _rewrite_url_origin
+
+    indexers = [
+        {"fields": [{"name": "baseUrl", "value": "http://other-host:8080/prowlarr/1/"}]},
+        {"fields": [{"name": "baseUrl", "value": "http://10.20.30.40:15094/wrong/2/"}]},
+        {"fields": [{"name": "baseUrl", "value": "http://10.20.30.40:15094/prowlarr/12/"}]},
+        {"fields": [{"name": "baseUrl", "value": "http://10.20.30.40:15094/prowlarr/3/"}]},
+        {"fields": [{"name": "baseUrl", "value": "http://10.99.0.1:15094/prowlarr/9/"}]},
+        "malformed",
+    ]
+    assert (
+        _pick_prowlarr_origin_from_indexers(indexers, "http://seedbox-tunnel:15094/prowlarr")
+        == "http://10.20.30.40:15094"
+    )
+    assert _pick_prowlarr_origin_from_indexers([], "http://seedbox-tunnel:15094/prowlarr") is None
+    assert (
+        _rewrite_url_origin(
+            "http://seedbox-tunnel:15094/prowlarr/12/download?apikey=abc&link=xyz#frag",
+            "http://10.20.30.40:15094",
+        )
+        == "http://10.20.30.40:15094/prowlarr/12/download?apikey=abc&link=xyz#frag"
+    )
+
+
+@pytest.mark.asyncio
+async def test_push_release_auto_discovers_prowlarr_origin_and_caches(monkeypatch):
+    from backend.app.services.arr_client import ArrClient
+
+    monkeypatch.setattr(settings, "PROWLARR_URL", "http://seedbox-tunnel:15094/prowlarr")
+    monkeypatch.setattr(settings, "PROWLARR_ARR_URL", "")
+    client_obj = ArrClient("Radarr", base_url="http://seedbox-tunnel:7878/radarr", api_key="test-key")
+
+    fake_http = MagicMock()
+    fake_http.get = AsyncMock(
+        return_value=MagicMock(
+            status_code=200,
+            json=lambda: [
+                {"fields": [{"name": "baseUrl", "value": "http://10.20.30.40:15094/prowlarr/12/"}]},
+            ],
+        )
+    )
+    fake_http.post = AsyncMock(return_value=MagicMock(status_code=200, json=lambda: [{"approved": True}]))
+    monkeypatch.setattr("backend.app.services.arr_client.get_search_client", lambda: fake_http)
+
+    tunnel_url = "http://seedbox-tunnel:15094/prowlarr/12/download?apikey=secret&link=tok"
+    ok1, reason1 = await client_obj.push_release_with_reason("Hokum.2026.2160p", tunnel_url)
+    ok2, reason2 = await client_obj.push_release_with_reason("Hokum.2026.2160p", tunnel_url)
+
+    assert (ok1, reason1) == (True, None)
+    assert (ok2, reason2) == (True, None)
+    assert fake_http.get.call_count == 1
+    assert fake_http.get.call_args.args[0].endswith("/api/v3/indexer")
+    pushed = fake_http.post.call_args_list[0].kwargs["json"]["downloadUrl"]
+    assert pushed == "http://10.20.30.40:15094/prowlarr/12/download?apikey=secret&link=tok"
+
+
+@pytest.mark.asyncio
+async def test_push_release_refuses_unresolved_tunnel_host(monkeypatch):
+    from backend.app.services.arr_client import ArrClient
+
+    monkeypatch.setattr(settings, "PROWLARR_URL", "http://seedbox-tunnel:15094/prowlarr")
+    monkeypatch.setattr(settings, "PROWLARR_ARR_URL", "")
+    client_obj = ArrClient("Radarr", base_url="http://seedbox-tunnel:7878/radarr", api_key="test-key")
+
+    fake_http = MagicMock()
+    fake_http.get = AsyncMock(return_value=MagicMock(status_code=200, json=lambda: []))
+    fake_http.post = AsyncMock()
+    monkeypatch.setattr("backend.app.services.arr_client.get_search_client", lambda: fake_http)
+
+    ok, reason = await client_obj.push_release_with_reason(
+        "Hokum.2026.2160p",
+        "http://seedbox-tunnel:15094/prowlarr/12/download?apikey=secret&link=tok",
+    )
+    assert ok is False
+    assert reason and "PROWLARR_ARR_URL" in reason
+    assert fake_http.post.call_count == 0
+
+
+@pytest.mark.asyncio
+async def test_add_and_monitor_triggers_fallback_search_only_when_push_fails(monkeypatch):
+    from backend.app.services.arr_client import ArrClient
+
+    monkeypatch.setattr(settings, "PROWLARR_URL", "http://seedbox-tunnel:15094/prowlarr")
+    monkeypatch.setattr(settings, "PROWLARR_ARR_URL", "http://10.20.30.40:15094")
+    client_obj = ArrClient("Radarr", base_url="http://seedbox-tunnel:7878/radarr", api_key="test-key")
+
+    fake_http = MagicMock()
+    fake_http.get = AsyncMock(
+        return_value=MagicMock(
+            status_code=200,
+            json=lambda: [{"title": "Hokum", "year": 2026, "tmdbId": 1430077, "titleSlug": "hokum", "id": 0}],
+        )
+    )
+    fake_http.post = AsyncMock(
+        side_effect=[
+            MagicMock(status_code=201, text={id: 42}, json=lambda: {"id": 42}),
+            MagicMock(status_code=200, json=lambda: [{"approved": False, "rejections": ["Rejected by profile"]}]),
+            MagicMock(status_code=201, text="{}", json=lambda: {}),
+        ]
+    )
+    monkeypatch.setattr("backend.app.services.arr_client.get_search_client", lambda: fake_http)
+
+    ok, msg = await client_obj.add_and_monitor(
+        title="Hokum.2026.2160p.AMZN.WEB-DL.DDP5.1.HDR.H.265-BYNDR",
+        year=2026,
+        download_url="http://seedbox-tunnel:15094/prowlarr/12/download?apikey=x",
+    )
+    assert ok is True
+    assert "did not take this release" in msg
+    assert fake_http.post.call_args_list[0].kwargs["json"]["addOptions"]["searchForMovie"] is False
+    assert fake_http.post.call_args_list[1].args[0].endswith("/api/v3/release/push")
+    assert fake_http.post.call_args_list[2].args[0].endswith("/api/v3/command")
+    assert fake_http.post.call_args_list[2].kwargs["json"] == {"name": "MoviesSearch", "movieIds": [42]}
