@@ -247,7 +247,7 @@ export function VirtualDataTable<T>({
           ) : null}
 
           {hideableColumns.length > 0 ? (
-            <DropdownMenu.Root>
+            <DropdownMenu.Root modal={false}>
               <DropdownMenu.Trigger asChild>
                 <button type="button" className="bp-pill bp-pill-ghost" aria-label="Choose columns">
                   <ColumnsIcon />

@@ -24,6 +24,21 @@ export function useBackdropDismiss(onDismiss: () => void) {
 }
 
 /** Fade the backdrop and lift the panel in when `active` turns true. */
+const OPEN_MODAL_LAYER_SELECTOR =
+  '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"][data-state="open"]';
+
+/** Clear stale Radix `pointer-events: none` / scroll-lock left on <body> after closing layers. */
+export function releaseStuckBodyPointerEvents(): void {
+  if (typeof document === 'undefined') return;
+  if (document.querySelector(OPEN_MODAL_LAYER_SELECTOR)) return;
+  if (document.body.style.pointerEvents === 'none') {
+    document.body.style.pointerEvents = '';
+  }
+  if (document.body.hasAttribute('data-scroll-locked')) {
+    document.body.removeAttribute('data-scroll-locked');
+  }
+}
+
 export function useDialogEnter(
   backdrop: React.RefObject<HTMLElement | null>,
   panel: React.RefObject<HTMLElement | null>,
@@ -31,7 +46,19 @@ export function useDialogEnter(
 ) {
   useGSAP(
     () => {
-      if (!active || !backdrop.current || prefersReducedMotion()) return;
+      if (!active || !backdrop.current) return;
+      gsap.killTweensOf([backdrop.current, panel.current]);
+      backdrop.current.style.visibility = '';
+      backdrop.current.style.pointerEvents = '';
+      if (panel.current) {
+        panel.current.style.visibility = '';
+        panel.current.style.pointerEvents = '';
+      }
+      if (prefersReducedMotion()) {
+        gsap.set(backdrop.current, { opacity: 1 });
+        if (panel.current) gsap.set(panel.current, { opacity: 1, y: 0, scale: 1 });
+        return;
+      }
       // Opacity, not autoAlpha: a visibility:hidden panel can't take focus,
       // and the modal focuses its first field as soon as it opens.
       gsap.fromTo(backdrop.current, { opacity: 0 }, { opacity: 1, duration: 0.25, ease: 'power2.out' });

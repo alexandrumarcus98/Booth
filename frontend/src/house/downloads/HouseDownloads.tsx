@@ -88,12 +88,16 @@ export function HouseDownloads({
 
   useEffect(() => {
     if (!filterOpen) return;
+    const prevFocus = document.activeElement as HTMLElement | null;
     filterInputRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setFilterOpen(false);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      if (prevFocus?.isConnected) prevFocus.focus();
+    };
   }, [filterOpen]);
 
   const enriched = useMemo(

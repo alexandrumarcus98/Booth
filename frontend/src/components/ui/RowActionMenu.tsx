@@ -15,7 +15,7 @@ interface RowActionMenuProps {
 
 export function RowActionMenu({ label, items }: RowActionMenuProps) {
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild>
         <button type="button" className="bp-icon-btn" aria-label={label}>
           <MoreIcon />
