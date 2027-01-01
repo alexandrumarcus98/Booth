@@ -46,6 +46,8 @@ export type GrabHistoryItem = components['schemas']['GrabHistoryItem'];
 export type PlaybackProgressItem = components['schemas']['PlaybackProgressResponse'];
 export type VaultStatusResponse = components['schemas']['VaultStatusResponse'];
 export type TitleCopy = components['schemas']['TitleCopy'];
+export type TitleEpisode = components['schemas']['TitleEpisode'];
+export type TitlePackFile = components['schemas']['TitlePackFile'];
 export type TitleResponse = components['schemas']['TitleResponse'];
 
 // Endpoints without FastAPI response_model schemas yet:

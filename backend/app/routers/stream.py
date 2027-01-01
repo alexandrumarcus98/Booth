@@ -56,7 +56,8 @@ from backend.app.services.torrent_stream import (
     contiguous_fraction,
     file_offset,
     normalize_info_hash,
-    pick_stream_file,
+    parse_qb_item_id,
+    pick_stream_file_by_index,
 )
 from backend.app.services.vault_rules import is_adult_torrent
 
@@ -155,9 +156,12 @@ async def _hidden_while_locked(item_id: str, safe_qb: set | None = None) -> bool
     if clean.startswith("whisparr:"):
         return True
     if clean.startswith("qb:"):
+        qb_hash, _ = parse_qb_item_id(clean)
+        if not qb_hash:
+            return True
         if safe_qb is None:
             safe_qb = await _safe_qb_hashes()
-        return clean[3:] not in safe_qb
+        return qb_hash not in safe_qb
     return False
 
 
@@ -202,15 +206,19 @@ _QB_WAIT_SECONDS = 20.0
 _qb_window_cache: dict[str, Any] = {}
 
 
-async def _qb_stream_window(qb_hash: str, fresh: bool = False) -> dict[str, Any] | None:
-    """Where a torrent's main video lives and which of its pieces are on disk.
+async def _qb_stream_window(
+    qb_hash: str,
+    fresh: bool = False,
+    file_index: int | None = None,
+) -> dict[str, Any] | None:
+    """Where a torrent's video file lives and which of its pieces are on disk.
 
-    Cached for 2 s per torrent (60 s once the file is complete): a player fires
-    many range requests per second. Returns None while the torrent is unknown or has no file list yet (magnet
-    still fetching metadata).
+    Cached for 2 s per `(torrent, file_index)` (60 s once complete). Returns None
+    while the torrent is unknown or has no file list yet (magnet fetching metadata).
     """
     now = time.monotonic()
-    cached = _qb_window_cache.get(qb_hash)
+    cache_key = f"{qb_hash}:{file_index}" if file_index is not None else qb_hash
+    cached = _qb_window_cache.get(cache_key)
     if cached and not fresh:
         win = cached["window"]
         ttl = _QB_COMPLETE_WINDOW_TTL if win and win.get("complete") else _QB_WINDOW_TTL
@@ -219,7 +227,7 @@ async def _qb_stream_window(qb_hash: str, fresh: bool = False) -> dict[str, Any]
 
     info = await qb_client.get_torrent(qb_hash)
     files = await qb_client.get_torrent_files(qb_hash) if info else []
-    picked = pick_stream_file(files)
+    picked = pick_stream_file_by_index(files, file_index)
     window: dict[str, Any] | None = None
     if info and picked:
         pos, entry = picked
@@ -240,21 +248,29 @@ async def _qb_stream_window(qb_hash: str, fresh: bool = False) -> dict[str, Any]
             )
         else:
             window["playable"] = 1.0
-    _qb_window_cache[qb_hash] = {"at": now, "window": window}
+    _qb_window_cache[cache_key] = {"at": now, "window": window}
     if len(_qb_window_cache) > 64:
         oldest = min(_qb_window_cache, key=lambda k: _qb_window_cache[k]["at"])
         _qb_window_cache.pop(oldest, None)
     return window
 
 
-async def _clamp_to_downloaded(qb_hash: str, range_hdr: str | None) -> tuple | None:
+async def _clamp_to_downloaded(
+    qb_hash: str,
+    range_hdr: str | None,
+    file_index: int | None = None,
+) -> tuple | None:
     """For an unfinished torrent, turn the request into a range that's on disk.
 
     Returns (exact remote file path, Range header to use), or None when the file
     is complete and needs no clamping. Waits up to 20 s for the first requested
     piece (sequential mode fetches it next), then answers 503 + Retry-After.
     """
-    window = await _qb_stream_window(qb_hash)
+    window = (
+        await _qb_stream_window(qb_hash, file_index=file_index)
+        if file_index is not None
+        else await _qb_stream_window(qb_hash)
+    )
     if window is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -277,7 +293,11 @@ async def _clamp_to_downloaded(qb_hash: str, range_hdr: str | None) -> tuple | N
                 headers={"Retry-After": "3"},
             )
         await asyncio.sleep(1.0)
-        window = await _qb_stream_window(qb_hash, fresh=True) or window
+        window = (
+            await _qb_stream_window(qb_hash, fresh=True, file_index=file_index)
+            if file_index is not None
+            else await _qb_stream_window(qb_hash, fresh=True)
+        ) or window
         if window["complete"]:
             return window["path"], range_hdr
 
@@ -325,8 +345,8 @@ async def get_stream_manifest(
         else "SDR"
     )
 
-    qb_hash = normalize_info_hash(media["id"][3:]) if media["id"].startswith("qb:") else None
-    qb_window = await _qb_stream_window(qb_hash, fresh=True) if qb_hash else None
+    qb_hash, qb_file_index = parse_qb_item_id(media["id"]) if media["id"].startswith("qb:") else (None, None)
+    qb_window = await _qb_stream_window(qb_hash, fresh=True, file_index=qb_file_index) if qb_hash else None
     if qb_hash and qb_window is None:
         # Just grabbed: magnet metadata or the file list isn't there yet.
         raise HTTPException(
@@ -374,6 +394,7 @@ async def get_stream_manifest(
             # Only unfinished torrents need range clamping; a finished one streams
             # straight from its path without asking qBittorrent on every request.
             "qb_hash": qb_hash if downloading and qb_hash else "",
+            "qb_file_index": qb_file_index if downloading and qb_file_index is not None else None,
         }
     )
     direct_path = f"/api/stream/file/{token}"
@@ -561,7 +582,7 @@ async def stream_media_file(token: str, request: Request):
     # Unfinished torrent: only ever send bytes whose pieces are downloaded. The
     # file is preallocated, so everything else reads back as zeros.
     if downloading:
-        clamped = await _clamp_to_downloaded(payload["qb_hash"], range_hdr)
+        clamped = await _clamp_to_downloaded(payload["qb_hash"], range_hdr, payload.get("qb_file_index"))
         if clamped is not None:
             raw_file_path, range_hdr = clamped
 

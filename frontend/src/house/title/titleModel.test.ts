@@ -31,6 +31,7 @@ function makeTitle(overrides: Partial<TitleResponse> = {}): TitleResponse {
         resolution: '1080p',
         source: 'BluRay',
         size_bytes: 5.4 * 1024 ** 3,
+        is_pack: false,
         state: 'ready',
       },
     ],
@@ -99,6 +100,7 @@ describe('formatFileSize & copyDetails', () => {
         resolution: '1080p',
         source: 'BluRay',
         size_bytes: 5.4 * 1024 ** 3,
+        is_pack: false,
         state: 'ready',
       }),
     ).toBe('1080p · BluRay · 5.4 GB');
@@ -115,5 +117,103 @@ describe('rankVersionReleases', () => {
     const ranked = rankVersionReleases(r);
     expect(ranked.bestGuid).toBe('c');
     expect(ranked.sorted.map((x) => x.guid)).toEqual(['c', 'b', 'a']);
+  });
+});
+
+
+import { episodeMeta, groupEpisodesBySeason, groupPackFilesBySeason } from './titleModel';
+
+describe('titleModel episodes and packs', () => {
+  it('prepends copy label when present', () => {
+    expect(
+      copyDetails({
+        play_id: 'qb:abc',
+        label: 'S02E09',
+        resolution: '4K 2160p',
+        source: 'WEB-DL',
+        size_bytes: 5.5 * 1024 ** 3,
+        is_pack: false,
+        state: 'ready',
+      }),
+    ).toBe('S02E09 · 4K 2160p · WEB-DL · 5.5 GB');
+  });
+
+  it('groups episodes by season and computes ready count', () => {
+    const groups = groupEpisodesBySeason([
+      {
+        episode_id: 2,
+        season_number: 2,
+        episode_number: 2,
+        title: 'Two',
+        air_date: '2026-12-01',
+        has_file: true,
+        play_id: 'sonarr-ep:2',
+        size_bytes: 4 * 1024 ** 3,
+        resolution: '4K 2160p',
+        video_codec: 'h265',
+        audio_codec: 'eac3',
+        jellyfin_compatible: true,
+      },
+      {
+        episode_id: 1,
+        season_number: 2,
+        episode_number: 1,
+        title: 'One',
+        has_file: false,
+        size_bytes: 0,
+        jellyfin_compatible: false,
+      },
+      {
+        episode_id: 0,
+        season_number: 1,
+        episode_number: 1,
+        title: 'Pilot',
+        has_file: true,
+        play_id: 'sonarr-ep:0',
+        size_bytes: 2 * 1024 ** 3,
+        jellyfin_compatible: true,
+      },
+    ]);
+    expect(groups.map((g) => [g.season, g.readyCount, g.items.length])).toEqual([
+      [1, 1, 1],
+      [2, 1, 2],
+    ]);
+    expect(episodeMeta(groups[1].items[1])).toContain('4K 2160p');
+  });
+
+  it('groups pack files by season only when season numbers exist', () => {
+    expect(
+      groupPackFilesBySeason([
+        { index: 0, name: 'clip1.mp4', play_id: 'qb:a:0', size_bytes: 100, complete: true, progress_pct: 100 },
+        { index: 1, name: 'clip2.mp4', play_id: 'qb:a:1', size_bytes: 100, complete: true, progress_pct: 100 },
+      ]),
+    ).toBeNull();
+
+    const grouped = groupPackFilesBySeason([
+      {
+        index: 0,
+        name: 'Show.S01E01.mkv',
+        play_id: 'qb:a:0',
+        size_bytes: 100,
+        complete: true,
+        progress_pct: 100,
+        season_number: 1,
+        episode_number: 1,
+      },
+      {
+        index: 1,
+        name: 'Show.S02E01.mkv',
+        play_id: 'qb:a:1',
+        size_bytes: 100,
+        complete: false,
+        progress_pct: 40,
+        season_number: 2,
+        episode_number: 1,
+      },
+    ]);
+    expect(grouped?.map((g) => [g.season, g.readyCount])).toEqual([
+      [1, 1],
+      [2, 0],
+    ]);
   });
 });

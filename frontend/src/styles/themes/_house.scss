@@ -3117,6 +3117,39 @@
     background: var(--hl-white);
   }
 
+  html.house .hl-season-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  html.house .hl-season-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid var(--hl-line);
+    background: transparent;
+    color: var(--hl-text);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  html.house .hl-season-tab.is-active {
+    background: var(--hl-white);
+    border-color: var(--hl-white);
+    color: var(--hl-page);
+  }
+
+  html.house .hl-season-count {
+    font-size: 14px;
+    opacity: 0.72;
+  }
+
   html.house .hl-progress-cell {
     display: flex;
     flex-direction: column;

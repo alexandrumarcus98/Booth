@@ -463,6 +463,42 @@ class ArrClient:
             logger.debug("%s episodefile lookup %s failed: %s", self.name, external_id, exc)
         return await self._fetch_series_episode_file_path(client, external_id)
 
+    async def fetch_series_episodes(self, series_id: int) -> list[dict[str, Any]]:
+        """Fetch all episodes (with embedded episodeFile metadata) for a Sonarr series."""
+        if not self.api_key or not self.base_url or self.name.lower() != "sonarr":
+            return []
+        try:
+            client = get_search_client()
+            res = await client.get(
+                self._url("/api/v3/episode"),
+                headers=self._get_headers(),
+                params={"seriesId": int(series_id), "includeEpisodeFile": "true"},
+                timeout=6.0,
+            )
+            if res.status_code == 200 and isinstance(res.json(), list):
+                return list(res.json())
+        except Exception as exc:
+            logger.debug("%s episode list %s failed: %s", self.name, series_id, exc)
+        return []
+
+    async def fetch_episode_by_id(self, episode_id: int) -> dict[str, Any] | None:
+        """Fetch a single Sonarr episode with its episodeFile and series title."""
+        if not self.api_key or not self.base_url or self.name.lower() != "sonarr":
+            return None
+        try:
+            client = get_search_client()
+            res = await client.get(
+                self._url(f"/api/v3/episode/{int(episode_id)}"),
+                headers=self._get_headers(),
+                params={"includeEpisodeFile": "true", "includeSeries": "true"},
+                timeout=4.0,
+            )
+            if res.status_code == 200 and isinstance(res.json(), dict):
+                return dict(res.json())
+        except Exception as exc:
+            logger.debug("%s episode %s failed: %s", self.name, episode_id, exc)
+        return None
+
     async def get_library_titles(self) -> list[dict[str, Any]]:
         """Returns existing library items (title, year, id, hasFile)."""
         _, items = await self.fetch_library_titles_with_status()

@@ -3128,6 +3128,17 @@
             ],
             "title": "Download Pct"
           },
+          "episode_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode Number"
+          },
           "file_warning": {
             "anyOf": [
               {
@@ -3138,6 +3149,22 @@
               }
             ],
             "title": "File Warning"
+          },
+          "is_pack": {
+            "default": false,
+            "title": "Is Pack",
+            "type": "boolean"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
           },
           "play_id": {
             "title": "Play Id",
@@ -3153,6 +3180,17 @@
               }
             ],
             "title": "Resolution"
+          },
+          "season_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season Number"
           },
           "size_bytes": {
             "default": 0,
@@ -3184,6 +3222,175 @@
           "state"
         ],
         "title": "TitleCopy",
+        "type": "object"
+      },
+      "TitleEpisode": {
+        "properties": {
+          "air_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Air Date"
+          },
+          "audio_codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Codec"
+          },
+          "episode_id": {
+            "title": "Episode Id",
+            "type": "integer"
+          },
+          "episode_number": {
+            "title": "Episode Number",
+            "type": "integer"
+          },
+          "has_file": {
+            "default": false,
+            "title": "Has File",
+            "type": "boolean"
+          },
+          "jellyfin_compatible": {
+            "default": true,
+            "title": "Jellyfin Compatible",
+            "type": "boolean"
+          },
+          "play_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Play Id"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "season_number": {
+            "title": "Season Number",
+            "type": "integer"
+          },
+          "size_bytes": {
+            "default": 0,
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "video_codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Codec"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          }
+        },
+        "required": [
+          "episode_id",
+          "season_number",
+          "episode_number",
+          "title"
+        ],
+        "title": "TitleEpisode",
+        "type": "object"
+      },
+      "TitlePackFile": {
+        "properties": {
+          "complete": {
+            "default": false,
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "episode_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode Number"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "play_id": {
+            "title": "Play Id",
+            "type": "string"
+          },
+          "progress_pct": {
+            "default": 0,
+            "title": "Progress Pct",
+            "type": "integer"
+          },
+          "season_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season Number"
+          },
+          "size_bytes": {
+            "default": 0,
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "name",
+          "play_id"
+        ],
+        "title": "TitlePackFile",
         "type": "object"
       },
       "TitleResponse": {
@@ -3264,6 +3471,13 @@
             ],
             "title": "Episode Count"
           },
+          "episodes": {
+            "items": {
+              "$ref": "#/components/schemas/TitleEpisode"
+            },
+            "title": "Episodes",
+            "type": "array"
+          },
           "first_episode_only": {
             "default": false,
             "title": "First Episode Only",
@@ -3288,6 +3502,13 @@
               }
             ],
             "title": "Overview"
+          },
+          "pack_files": {
+            "items": {
+              "$ref": "#/components/schemas/TitlePackFile"
+            },
+            "title": "Pack Files",
+            "type": "array"
           },
           "play_id": {
             "anyOf": [
