@@ -78,7 +78,7 @@ jobs:
           exit 1
 
       - name: Install Playwright & BrowserStack SDK (ephemeral)
-        run: npm install --no-save @playwright/test browserstack-node-sdk
+        run: npm install --no-save @playwright/test @axe-core/playwright browserstack-node-sdk
 
       - name: Run BrowserStack Playwright smoke tests
         env:
