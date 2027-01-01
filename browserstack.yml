@@ -1,0 +1,28 @@
+userName: ${BROWSERSTACK_USERNAME}
+accessKey: ${BROWSERSTACK_ACCESS_KEY}
+
+projectName: Booth
+buildName: booth-playwright-smoke
+buildIdentifier: '#${BUILD_NUMBER}'
+
+framework: playwright
+browserstackLocal: true
+parallelsPerPlatform: 1
+
+platforms:
+  - os: Windows
+    osVersion: '11'
+    browserName: chrome
+    browserVersion: latest
+  - os: OS X
+    osVersion: Ventura
+    browserName: playwright-webkit
+    browserVersion: latest
+  - os: OS X
+    osVersion: Ventura
+    browserName: playwright-firefox
+    browserVersion: latest
+
+consoleLogs: errors
+networkLogs: false
+debug: false
