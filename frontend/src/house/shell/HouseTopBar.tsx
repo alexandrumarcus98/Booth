@@ -360,7 +360,7 @@ export function HouseTopBar({
             <button
               type="button"
               className="hl-account-btn"
-              aria-label={offlineMessage ? `Account menu (${offlineMessage})` : 'Account menu'}
+              aria-label={`${username || 'Account'} — account menu${offlineMessage ? ` (${offlineMessage})` : ''}`}
               aria-haspopup="true"
               aria-expanded={menuOpen}
               aria-controls="hl-account-menu"
