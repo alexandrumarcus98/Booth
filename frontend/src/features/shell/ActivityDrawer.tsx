@@ -83,7 +83,7 @@ export default function ActivityDrawer({
       cancelAnimationFrame(rafId);
       document.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = prevOverflow;
-      previousFocusRef.current?.focus?.();
+      if (previousFocusRef.current?.isConnected) previousFocusRef.current.focus();
     };
   }, [open]);
 

@@ -401,6 +401,11 @@
     margin: 0 0 12px;
   }
 
+  .bp-modal-backdrop[data-state='closed'],
+  .bp-modal[data-state='closed'] {
+    pointer-events: none;
+  }
+
   .bp-modal-backdrop {
     position: fixed;
     inset: 0;
