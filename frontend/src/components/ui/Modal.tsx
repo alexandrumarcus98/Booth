@@ -1,6 +1,6 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { gsap, useGSAP, prefersReducedMotion } from '@/motion/gsap';
+import { prefersReducedMotion } from '@/motion/reducedMotion';
 import { releaseStuckBodyPointerEvents, useDialogEnter } from './modalHooks';
 
 interface ModalProps {
@@ -12,13 +12,14 @@ interface ModalProps {
   children: ReactNode;
 }
 
-const EXIT_FALLBACK_MS = 320;
+const EXIT_DURATION_MS = 220;
 
 /**
- * Shared dialog backed by Radix UI Dialog: animated in and out with GSAP,
- * closes on Escape or backdrop click, locks page scroll, and manages focus
- * restoration. Releases pointer-events immediately when closing so interrupted
- * exit tweens or nested menus can never leave the page unclickable.
+ * Shared dialog backed by Radix UI Dialog: animated in and out with pure CSS
+ * (keeping GSAP out of the signed-in workspace bundle), closes on Escape or
+ * backdrop click, locks page scroll, and manages focus restoration. Releases
+ * pointer-events immediately when closing so nested menus can never leave the
+ * page unclickable.
  */
 export function Modal({ open, onClose, label, panelClassName = '', children }: ModalProps) {
   const [mounted, setMounted] = useState(open);
@@ -32,35 +33,16 @@ export function Modal({ open, onClose, label, panelClassName = '', children }: M
 
   useDialogEnter(backdrop, panel, open && mounted);
 
-  // Exit animation, then unmount (with a fallback timer in case GSAP is interrupted).
-  useGSAP(
-    () => {
-      if (open || !mounted) return;
-      if (!backdrop.current || prefersReducedMotion()) {
-        setMounted(false);
-        return;
-      }
-      gsap.killTweensOf([backdrop.current, panel.current]);
-      backdrop.current.style.pointerEvents = 'none';
-      if (panel.current) panel.current.style.pointerEvents = 'none';
-      gsap.to(panel.current, { autoAlpha: 0, y: 14, duration: 0.18, ease: 'power2.in' });
-      gsap.to(backdrop.current, {
-        autoAlpha: 0,
-        duration: 0.22,
-        delay: 0.04,
-        ease: 'power2.in',
-        onComplete: () => setMounted(false),
-      });
-    },
-    { dependencies: [open, mounted] },
-  );
-
-  // Never let an interrupted exit animation leave a mounted invisible overlay behind.
+  // Unmount cleanly after CSS exit animation.
   useEffect(() => {
     if (open || !mounted) return;
+    if (prefersReducedMotion()) {
+      setMounted(false);
+      return;
+    }
     const timer = window.setTimeout(() => {
       setMounted(false);
-    }, EXIT_FALLBACK_MS);
+    }, EXIT_DURATION_MS);
     return () => window.clearTimeout(timer);
   }, [open, mounted]);
 
@@ -77,6 +59,8 @@ export function Modal({ open, onClose, label, panelClassName = '', children }: M
     };
   }, []);
 
+  const stateClass = open ? 'is-dialog-entering' : 'is-dialog-exiting';
+
   return (
     <Dialog.Root
       open={open}
@@ -90,7 +74,7 @@ export function Modal({ open, onClose, label, panelClassName = '', children }: M
           <Dialog.Overlay
             forceMount
             ref={backdrop}
-            className="bp-modal-backdrop"
+            className={`bp-modal-backdrop ${stateClass}`}
             style={open ? undefined : { pointerEvents: 'none' }}
             aria-hidden={!open || undefined}
           >
@@ -99,7 +83,7 @@ export function Modal({ open, onClose, label, panelClassName = '', children }: M
               ref={panel}
               aria-describedby={undefined}
               aria-hidden={!open || undefined}
-              className={`bp-modal ${panelClassName}`.trim()}
+              className={`bp-modal ${stateClass} ${panelClassName}`.trim()}
               style={open ? undefined : { pointerEvents: 'none' }}
               onOpenAutoFocus={(e) => {
                 const firstField = panel.current?.querySelector<HTMLElement>(

@@ -1,7 +1,7 @@
 @use 'tokens/mixins' as m;
 
 @layer utilities {
-  /* Workspace motion helpers. */
+  /* Workspace motion helpers (pure CSS so signed-in pages never pull GSAP). */
   .bp-loading-bar {
     position: fixed;
     inset: 0 0 auto;
@@ -13,6 +13,34 @@
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
+
+    &.is-loading {
+      opacity: 1;
+      visibility: visible;
+      transform: scaleX(0.85);
+      transition: transform 6s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    &.is-finishing {
+      opacity: 0;
+      visibility: visible;
+      transform: scaleX(1);
+      transition:
+        transform 0.25s ease-out,
+        opacity 0.3s ease-out 0.1s;
+    }
+
+    @include m.reduced-motion {
+      transition: none;
+
+      &.is-loading {
+        transform: scaleX(1);
+      }
+
+      &.is-finishing {
+        visibility: hidden;
+      }
+    }
   }
 
   .bp-progress-fill {

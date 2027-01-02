@@ -1,6 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMaintenanceRunCleanupMutation, useQueueActionMutation } from '@/app/api';
-import { useStaggerIn } from '@/motion/useStaggerIn';
 import { ApiError, apiFetch } from '@/lib/api';
 import { AlertIcon, HardDriveIcon, RefreshIcon, SparklesIcon, TableIcon, TrashIcon, VirtualDataTable, type DataColumn } from '@/components/ui';
 import type { MaintenanceReport, TelemetryResponse } from '@/types/api';
@@ -49,8 +48,6 @@ export default function MaintenanceView({
   const [tableView, setTableView] = useState(false);
   const [queueAction] = useQueueActionMutation();
   const [runMaintenanceCleanup] = useMaintenanceRunCleanupMutation();
-  const rootRef = useRef<HTMLElement | null>(null);
-  useStaggerIn(rootRef, '.bp-card', [report, triageResult]);
 
   async function removeStalledTorrent(hash: string) {
     setBusyKey(`torrent:${hash}`);
@@ -297,7 +294,7 @@ export default function MaintenanceView({
   }
 
   return (
-    <section ref={rootRef} className="bp-container" aria-label="Maintenance Watchdog">
+    <section className="bp-container" aria-label="Maintenance Watchdog">
       <header className="ws-page-head">
         <div>
           <nav className="ws-breadcrumb" aria-label="Breadcrumb">
