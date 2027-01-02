@@ -537,3 +537,42 @@ async def test_already_grabbed_tracks_live_qbit_queue(monkeypatch):
     assert by_title["Other.Film.2026.2160p.WEB-DL.H265"] is True
     # Deleted / absent from qBittorrent -> False even if it was in GrabHistory
     assert by_title["Deleted.Film.2026.2160p.WEB-DL.H265"] is False
+
+
+def test_dv_hdr10plus_and_complete_bluray_are_penalized():
+    from backend.app.services.search_scoring import _compute_wsm_components
+
+    def _item(title: str, category: str = "Movies/UHD") -> dict:
+        return {
+            "title": title,
+            "category": category,
+            "size": 16 * 1024**3,
+            "seeders": 200,
+            "leechers": 5,
+            "indexer": "DemoTracker",
+            "download_url": "https://example.invalid/x.torrent",
+        }
+
+    sdr = _compute_wsm_components(_item("Example.Film.2026.2160p.MA.WEB-DL.DDP5.1.Atmos.H.265-GRP"), 1.0, "Movies")
+    dv_hdr = _compute_wsm_components(
+        _item("Example.Film.2026.2160p.MA.WEB-DL.DDP5.1.Atmos.DoVi.HDR.H.265-GRP"), 1.0, "Movies"
+    )
+    dv_hdr10plus_word = _compute_wsm_components(
+        _item("Example.Film.2026.2160p.iT.WEB-DL.DDP5.1.Atmos.DV.HDR10Plus.H.265-GRP"), 1.0, "Movies"
+    )
+    dv_hdr10plus_sym = _compute_wsm_components(
+        _item("Example.Film.2026.2160p.iT.WEB-DL.DDP5.1.Atmos.DV.HDR10+.H.265-GRP"), 1.0, "Movies"
+    )
+    complete_bd = _compute_wsm_components(_item("Example.Film.2026.MULTI.COMPLETE.BLURAY-GRP"), 1.0, "Movies")
+    complete_uhd_bd = _compute_wsm_components(_item("Example.Film.2026.COMPLETE.UHD.BLURAY-GRP"), 1.0, "Movies")
+    single_bd = _compute_wsm_components(_item("Example.Film.2026.1080p.BluRay.x264-GRP"), 1.0, "Movies")
+    game_iso = _compute_wsm_components(_item("Example.Game.2026.COMPLETE.BLURAY.ISO", "PC/Games"), 1.0, "Games")
+
+    # Combined DV + HDR10+ ranks below both plain SDR and DV + HDR10
+    assert dv_hdr10plus_word < sdr
+    assert dv_hdr10plus_sym < dv_hdr
+    # Plain COMPLETE.BLURAY (without UHD) and COMPLETE.UHD.BLURAY both rank below single-file BluRay
+    assert complete_bd < single_bd
+    assert complete_uhd_bd < single_bd
+    # Games keep their normal score unaffected
+    assert game_iso > complete_bd

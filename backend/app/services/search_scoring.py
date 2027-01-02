@@ -20,13 +20,15 @@ _RES_VR_RE = re.compile(r"\b(?:vr|vr180|180x180|360x180|sbs|oculus|gearvr)\b", r
 _CODEC_HEVC_RE = re.compile(r"\b(?:hevc|x265|h\.?265)\b", re.IGNORECASE)
 _FORMAT_MP4_RE = re.compile(r"(?:\.mp4\b|\bmp4\b)", re.IGNORECASE)
 _HDR_DV_RE = re.compile(r"\b(?:2160p|4k|uhd|hdr10?\+?|dv|dovi|dolby\s*vision)\b", re.IGNORECASE)
+_DOLBY_VISION_RE = re.compile(r"\b(?:dv|dovi|dolby\s*vision)\b", re.IGNORECASE)
+_HDR10_PLUS_RE = re.compile(r"\bhdr10(?:\s*plus|\+(?![a-z0-9]))", re.IGNORECASE)
 _GOOD_CODEC_RE = re.compile(
     r"(?:\.mp4\b|\bmp4\b|\bweb-?dl\b|\bwebdl\b|\baac\b|\be-?ac3\b|\beac-?3\b)",
     re.IGNORECASE,
 )
 _BAD_CONTAINER_RE = re.compile(r"(?:\.(?:avi|wmv|iso)\b|\b(?:avi|wmv|iso)\b)", re.IGNORECASE)
 _ARCHIVE_OR_DISC_RE = re.compile(
-    r"(?:\.(?:rar|r00|zip|7z|img)\b|\b(?:rar|bdmv|sample)\b|\bcomplete[\s.]+uhd[\s.]+blu-?ray\b)",
+    r"(?:\.(?:rar|r00|zip|7z|img)\b|\b(?:rar|bdmv|sample)\b|\bcomplete[\s.]+(?:uhd[\s.]+)?blu-?ray\b)",
     re.IGNORECASE,
 )
 _HEAVY_REMUX_RE = re.compile(r"\b(?:remux|truehd|dts-?hd|dtshd)\b", re.IGNORECASE)
@@ -305,10 +307,14 @@ def _compute_wsm_components(
         # Games are downloaded, not streamed: ISO/repack and size are normal, so skip the video-playback penalties.
         compat = 0.85
         bad_container = False
+    dv_hdr10plus = bool(not is_game and _DOLBY_VISION_RE.search(clean_title) and _HDR10_PLUS_RE.search(clean_title))
     if not is_game and _GOOD_CODEC_RE.search(clean_title):
         compat += 0.25
-    if not is_game and not bad_container and _HDR_DV_RE.search(clean_title):
+    if not is_game and not bad_container and not dv_hdr10plus and _HDR_DV_RE.search(clean_title):
         compat += 0.15
+    if dv_hdr10plus:
+        # Fire TV / ExoPlayer clients reject combined Dolby Vision + HDR10+ metadata.
+        compat -= 0.30
     if not is_game and _HEAVY_REMUX_RE.search(clean_title):
         compat -= 0.30
     if bad_container:
