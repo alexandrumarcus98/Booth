@@ -1,35 +1,36 @@
-import { useRef } from 'react';
-import { gsap, useGSAP, prefersReducedMotion } from '@/motion/gsap';
+import { useEffect, useRef, useState } from 'react';
+
+type BarPhase = 'idle' | 'loading' | 'finishing';
 
 /**
  * 2px accent bar pinned to the top of the viewport while something the user
  * asked for is loading (a search, the maintenance report). It eases towards
- * 85% while busy, then completes and fades. Not used for background polling.
+ * 85% while busy, then completes and fades using CSS transitions only so the
+ * signed-in workspace doesn't load GSAP. Not used for background polling.
  */
 export function LoadingBar({ active }: { active: boolean }) {
-  const bar = useRef<HTMLDivElement>(null);
+  const [phase, setPhase] = useState<BarPhase>(active ? 'loading' : 'idle');
+  const prevActive = useRef(active);
 
-  useGSAP(
-    () => {
-      const el = bar.current;
-      if (!el) return;
-      gsap.killTweensOf(el);
-      if (prefersReducedMotion()) {
-        gsap.set(el, { autoAlpha: active ? 1 : 0, scaleX: active ? 1 : 0 });
-        return;
-      }
-      if (active) {
-        gsap.set(el, { autoAlpha: 1, scaleX: 0 });
-        gsap.to(el, { scaleX: 0.85, duration: 6, ease: 'power3.out' });
-      } else if (gsap.getProperty(el, 'opacity') !== 0) {
-        gsap
-          .timeline()
-          .to(el, { scaleX: 1, duration: 0.25, ease: 'power2.out' })
-          .to(el, { autoAlpha: 0, duration: 0.3 }, '+=0.05');
-      }
-    },
-    { dependencies: [active] },
-  );
+  useEffect(() => {
+    const wasActive = prevActive.current;
+    prevActive.current = active;
+    if (active) {
+      setPhase('loading');
+      return;
+    }
+    if (!wasActive) return;
+    setPhase('finishing');
+    const timer = window.setTimeout(() => setPhase('idle'), 450);
+    return () => window.clearTimeout(timer);
+  }, [active]);
 
-  return <div ref={bar} className="bp-loading-bar" aria-hidden="true" />;
+  const cls =
+    phase === 'loading'
+      ? 'bp-loading-bar is-loading'
+      : phase === 'finishing'
+        ? 'bp-loading-bar is-finishing'
+        : 'bp-loading-bar';
+
+  return <div className={cls} aria-hidden="true" />;
 }

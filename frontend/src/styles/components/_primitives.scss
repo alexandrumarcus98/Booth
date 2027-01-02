@@ -406,6 +406,50 @@
     pointer-events: none;
   }
 
+  @keyframes bp-backdrop-in {
+    from {
+      opacity: 0;
+    }
+
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes bp-backdrop-out {
+    from {
+      opacity: 1;
+    }
+
+    to {
+      opacity: 0;
+    }
+  }
+
+  @keyframes bp-modal-in {
+    from {
+      opacity: 0;
+      transform: translateY(20px) scale(0.985);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes bp-modal-out {
+    from {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    to {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+  }
+
   .bp-modal-backdrop {
     position: fixed;
     inset: 0;
@@ -415,6 +459,22 @@
     align-items: center;
     justify-content: center;
     padding: 16px;
+
+    &.is-dialog-entering {
+      animation: bp-backdrop-in 0.22s ease-out both;
+    }
+
+    &.is-dialog-exiting {
+      animation: bp-backdrop-out 0.2s ease-in forwards;
+      pointer-events: none;
+    }
+
+    @include m.reduced-motion {
+      &.is-dialog-entering,
+      &.is-dialog-exiting {
+        animation: none;
+      }
+    }
   }
 
   .bp-modal {
@@ -426,6 +486,22 @@
     border: 1px solid var(--bp-border);
     border-radius: var(--bp-radius);
     padding: 16px 18px 18px;
+
+    &.is-dialog-entering {
+      animation: bp-modal-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    &.is-dialog-exiting {
+      animation: bp-modal-out 0.18s ease-in forwards;
+      pointer-events: none;
+    }
+
+    @include m.reduced-motion {
+      &.is-dialog-entering,
+      &.is-dialog-exiting {
+        animation: none;
+      }
+    }
   }
 
   .bp-modal-wide {

@@ -1,5 +1,5 @@
-import { useCallback, useRef } from 'react';
-import { gsap, useGSAP, prefersReducedMotion } from '@/motion/gsap';
+import { useCallback, useEffect, useRef } from 'react';
+import { prefersReducedMotion } from '@/motion/reducedMotion';
 
 /**
  * Backdrop dismissal that only fires when the press both started and ended on
@@ -44,32 +44,18 @@ export function useDialogEnter(
   panel: React.RefObject<HTMLElement | null>,
   active: boolean,
 ) {
-  useGSAP(
-    () => {
-      if (!active || !backdrop.current) return;
-      gsap.killTweensOf([backdrop.current, panel.current]);
-      backdrop.current.style.visibility = '';
-      backdrop.current.style.pointerEvents = '';
-      if (panel.current) {
-        panel.current.style.visibility = '';
-        panel.current.style.pointerEvents = '';
-      }
-      if (prefersReducedMotion()) {
-        gsap.set(backdrop.current, { opacity: 1 });
-        if (panel.current) gsap.set(panel.current, { opacity: 1, y: 0, scale: 1 });
-        return;
-      }
-      // Opacity, not autoAlpha: a visibility:hidden panel can't take focus,
-      // and the modal focuses its first field as soon as it opens.
-      gsap.fromTo(backdrop.current, { opacity: 0 }, { opacity: 1, duration: 0.25, ease: 'power2.out' });
-      if (panel.current) {
-        gsap.fromTo(
-          panel.current,
-          { opacity: 0, y: 28, scale: 0.98 },
-          { opacity: 1, y: 0, scale: 1, duration: 0.55, ease: 'expo.out', clearProps: 'transform' },
-        );
-      }
-    },
-    { dependencies: [active] },
-  );
+  useEffect(() => {
+    if (!active || !backdrop.current) return;
+    backdrop.current.style.visibility = '';
+    backdrop.current.style.pointerEvents = '';
+    if (panel.current) {
+      panel.current.style.visibility = '';
+      panel.current.style.pointerEvents = '';
+    }
+    if (prefersReducedMotion()) return;
+    backdrop.current.classList.remove('is-dialog-exiting');
+    backdrop.current.classList.add('is-dialog-entering');
+    panel.current?.classList.remove('is-dialog-exiting');
+    panel.current?.classList.add('is-dialog-entering');
+  }, [active, backdrop, panel]);
 }
